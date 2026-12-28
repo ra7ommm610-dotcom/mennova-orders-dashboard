@@ -87,6 +87,8 @@ async function start(){
   }
   openLive();
 }
+// a sign-up link pasted into a tab that already shows the sign-in page only changes the part after #
+window.addEventListener("hashchange", () => { if (location.hash.startsWith("#invite=")) location.reload(); });
 let authSubmit = null;
 function authView(title, hint, isInvite, submit){
   show("auth");
