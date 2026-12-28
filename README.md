@@ -1,47 +1,39 @@
 # MENNOVA Operation Follow-up Dashboard
 
-A single-page dashboard for the operations team. It reads the daily orders CSV **in the browser** and turns it into a status chart, an open-orders follow-up list, and a returns list.
+The follow-up screen of the operations team, live at **https://mennova.whynet.shop** (sign-in needed). Orders come from Vendoor by themselves, and what one person writes on an order is seen by the whole team.
 
-**No customer data lives in this repository.** The code is static. Each person who uses the dashboard opens their own copy of the file from their order system, and it never leaves their browser.
+**No customer data lives in this repository, and none may be added: it is public.** It holds the page only. Orders, notes and accounts stay on the server.
 
 ## What it does
 
-- **Upload today's CSV** - the daily export from the order system (CSV, any Arabic or English headers).
-- **Orders by status** - a coloured donut with counts and percentages, one slice per status exactly as it appears in the file.
-- **Follow-up table** - open orders only, stalled ones first (more than 3 days in status, 5 for shipping), then the oldest.
-- **Action + Feedback** per order, saved in the browser.
-- **Copy order codes** - copies every code in the current view, ready to paste into the follow-up group.
-- **Returns & cancellations** tab - returned and cancelled orders with the same Action + Feedback and a search box.
-- **Export feedback** - downloads everything saved as a CSV, so it can be pasted into the shared Google Sheet.
-- **Last updated** date in the header.
+- **Orders arrive by themselves.** The page asks for changes every 15 seconds and updates in place, without a refresh and without touching the field you are typing in. The header says up to what time Vendoor's data goes; it reaches the server about every half hour.
+- **Shared drafts.** What you type is kept as a draft within a second and shows for everyone, with your name. Close the page, lose the connection or change device: the draft is still there. **Save** marks the follow-up as finished.
+- **Two people on one order.** If someone else wrote on the order while you were typing, both texts are shown and you choose. Nothing is overwritten silently.
+- **Follow-up list** - open orders, stalled ones first (more than 3 days in a status, 5 when shipped), then the longest waiting. An order that moves to another status after its follow-up comes back as "Not followed up".
+- **Follow up again on** a day: the order shows under "Due today" when the day comes.
+- **Returns & cancellations** and **All orders**, with search and filters by status, action, governorate, courier and date.
+- **Order details** - click the code: every product, the address, the history on Vendoor and all earlier follow-ups.
+- **Numbers** - delivery rate, returns by product, governorate and courier, orders per day.
+- **Copy order codes** and **Export this list** work on exactly what the filters show.
+- **Team** (admins) - add people with a one-time link; each person picks their own password.
+
+## Without the server
+
+Opened anywhere without `api.php`, such as GitHub Pages or a local copy, the page works from an uploaded CSV as it used to. Then notes stay in that browser only.
 
 ## Files
 
 | File | What it is |
 | --- | --- |
-| `index.html` | The whole dashboard: markup, styles and logic in one file, no dependencies. |
+| `index.html` | The page. |
+| `assets/core.js` | The rules: statuses, stalled days, sorting, filters, numbers, CSV. `CONFIG` at the top is the part that normally changes. |
+| `assets/app.js` | The screen, the live updates and the drafts. |
+| `assets/app.css` | The styles; the palette is the `:root` variables. |
+| `tests/core.test.js` | Checks the rules: `node tests/core.test.js`. |
 | `sample-orders.csv` | A small fake file to try the upload. No real customers. |
-| `README.md` | This file. |
-
-## How to change it
-
-Open `index.html` and look at the `CONFIG` block at the top of the `<script>`. It holds the parts that change with how the team works:
-
-- `stalledDays` / `stalledDaysShipping` - when an order counts as stalled.
-- `statusGroups` - which words in a status count as cancelled, returned or delivered. Matched inside the status text, so new status names usually need no code change.
-- `actions` - the Action dropdown options.
-- `columns` - the header names it looks for (Arabic and English). If a future export renames a column, add the new name here.
-
-Everything else is presentation: the palette is the `:root` CSS variables, the pie colours are `PALETTE`.
 
 ## Hosting
 
-Static site, no build step. Live at **https://mennova.whynet.shop**: every push to `main` is published there by itself, usually within a minute (`.github/workflows/deploy.yml`). A red X on the commit means it did not go live. Only static files are published; the server ignores PHP and dotfiles from this repository.
+Every push to `main` is published by itself, usually within a minute (`.github/workflows/deploy.yml`). A red X on the commit means it did not go live. Only static files are published; the server ignores PHP and dotfiles from this repository.
 
-It can also run on GitHub Pages: enable it on this repository (Settings -> Pages -> Deploy from a branch -> `main` / root) and it serves `index.html` at the Pages URL.
-
-## Notes
-
-- Action and Feedback save in each browser's `localStorage`, keyed by order code, so they survive a refresh on the same device. They do not sync between people. For a shared record, use **Export feedback** and paste into the Google Sheet, which stays the multi-person source of truth.
-- The last uploaded file is kept in the browser too when it fits; if the browser storage is full it simply asks for the file again.
-- CSV parsing handles quoted fields, `,` `;` and tab separators, UTF-8 with or without BOM, and Windows-1256 Arabic exports.
+This page runs for signed-in people who see customer data, so review every change before it reaches `main`. The server only lets the page load its own files and talk to its own address: links to outside scripts, fonts or styles will not work, and neither will scripts or `style=""` written inside the HTML.
