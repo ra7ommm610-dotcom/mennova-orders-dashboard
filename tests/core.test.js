@@ -41,27 +41,37 @@ test("stalled", () => {
 });
 const list = [order("p1", "Printed", "2026-12-27"), order("p2", "Printed", "2026-12-20"), order("s1", "Shipped", "2026-12-26"), order("n1", "New", "2026-12-10"),
   order("r1", "Returned From Shipping And Recive", "2026-12-01"), order("r2", "Canceled", "2026-12-20", {name: "سارة أحمد"}), order("d1", "Delivered", "2026-12-20")];
-const notes = {p1: {state: "draft", action: "No answer", feedback: "x", due: "2026-12-28", order_status: "Printed"}, s1: {state: "done", action: "Resolved", feedback: "", due: "", order_status: "Printed"},
-  p2: {state: "done", action: "Resolved", feedback: "", due: "2026-12-30", order_status: "Printed"}};
-const codes = f => C.select(list, c => notes[c], Object.assign({tab: "follow"}, f), now).map(o => o.code).join();
+const at = d => +new Date(d + "T10:00:00") / 1000, none = {last: null, draft: false, owner: "", text: ""};
+const infos = {p1: {last: null, draft: true, owner: "Mona", text: "typed"}, s1: {last: {action: "Resolved", order_status: "Printed", at: at("2026-12-28")}, draft: false, owner: "", text: "Resolved العميل هيستلم"},
+  p2: {last: {action: "Resolved", order_status: "Printed", at: at("2026-12-27")}, draft: false, owner: "Sara", text: "Resolved"}};
+const codes = f => C.select(list, c => infos[c] || none, Object.assign({tab: "follow", me: "Mona"}, f), now).map(o => o.code).join();
 test("follow-up order: stalled first, then the longest waiting", () => assert.equal(codes({}), "n1,p2,s1,p1"));
 test("returns are really newest first", () => assert.equal(codes({tab: "returns"}), "r2,r1"));
 test("views", () => {
   assert.equal(codes({view: "draft"}), "p1");
-  assert.equal(codes({view: "due"}), "p1");
+  assert.equal(codes({view: "today"}), "s1");
+  assert.equal(codes({view: "mine"}), "p1");
+  assert.equal(codes({view: "mine", me: ""}), "");
   assert.equal(codes({view: "stalled"}), "n1,p2");
-  assert.equal(codes({view: "todo"}), "n1,s1"); // s1 was done while Printed and is Shipped now
+  assert.equal(codes({view: "todo"}), "n1,s1,p1"); // s1's last ticket was written while it was Printed, and it is Shipped now
 });
 test("search and filters", () => {
   assert.equal(codes({tab: "all", search: "ساره احمد"}), "r2");
   assert.equal(codes({tab: "all", search: "٠١٠٠٠٠٠٠٠٠١", status: "new"}), "n1");
   assert.equal(codes({action: "Resolved"}), "p2,s1");
+  assert.equal(codes({owner: "Sara"}), "p2");
+  assert.equal(codes({owner: "-"}), "n1,s1");
+  assert.equal(codes({search: "هيستلم"}), "s1");
   assert.equal(codes({tab: "all", from: "2026-12-26", to: "2026-12-27"}), "p1,s1");
 });
 test("rates leave open and cancelled orders out", () => {
   const r = C.rates(list);
   assert.deepEqual([r.delivered, r.returned, r.cancelled, r.open, r.rate], [1, 1, 1, 4, 0.5]);
   assert.equal(C.productName("سويت شيرت  ( مخزن 127 )"), "سويت شيرت");
+});
+test("Vendoor links", () => {
+  assert.equal(C.vendoorLink("xs2761"), "https://aff.ven-door.com/view-order-details/xs2761");
+  assert.equal(C.vendoorLink("MN-10241"), ""); assert.equal(C.vendoorLink("~mona|010"), "");
 });
 test("WhatsApp numbers", () => {
   assert.equal(C.whatsapp("01012345678"), "https://wa.me/201012345678");

@@ -5,20 +5,23 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>MENNOVA Operation Follow-up Dashboard</title>
+<link rel="icon" type="image/png" href="assets/icon.png">
+<link rel="apple-touch-icon" href="assets/icon.png">
 <link rel="stylesheet" href="assets/app.css">
 </head>
 <body>
 <header class="top">
   <div class="brand">
-    <div class="logo" aria-hidden="true">M</div>
+    <img class="logo" src="assets/logo.webp" alt="MENNOVA. Your style, locally found." width="640" height="307">
     <div>
-      <h1>MENNOVA Operation Follow-up Dashboard</h1>
+      <h1>Operation Follow-up Dashboard</h1>
       <div class="ar">متابعة أوردرات العملاء</div>
     </div>
   </div>
   <div class="meta" id="meta" hidden>
     <div class="sync" id="sync" role="status"></div>
     <div class="who" id="who"></div>
+    <div class="here" id="here"></div>
   </div>
 </header>
 
@@ -60,9 +63,10 @@
 
     <div id="listPane">
       <div class="filters">
-        <input id="search" type="search" placeholder="Search name, phone, code, product…  بحث" aria-label="Search">
+        <input id="search" type="search" placeholder="Search name, phone, code, product, ticket…  بحث  ( / )" aria-label="Search">
         <select id="fStatus" aria-label="Status"></select>
         <select id="fAction" aria-label="Action"></select>
+        <select id="fOwner" aria-label="Assigned to"></select>
         <select id="fGov" aria-label="Governorate"></select>
         <select id="fCourier" aria-label="Courier"></select>
         <label class="date">From <input id="fFrom" type="date"></label>
@@ -74,7 +78,7 @@
       <div class="list" id="list" role="table" aria-label="Orders">
         <div class="row head" role="row">
           <div role="columnheader">Order</div><div role="columnheader">Customer</div><div role="columnheader">Products</div>
-          <div role="columnheader">Status</div><div role="columnheader">Vendoor comment</div><div role="columnheader">Action &amp; feedback</div>
+          <div role="columnheader">Status</div><div role="columnheader">Vendoor comment</div><div role="columnheader">Tickets</div>
         </div>
         <div id="rows" role="rowgroup"></div>
       </div>
