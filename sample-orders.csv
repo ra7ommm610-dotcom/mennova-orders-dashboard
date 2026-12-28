@@ -1,0 +1,13 @@
+﻿Order Code,Date,Customer Name,Phone,Governorate,Product,Quantity,Status,Last Update,Total
+MN-10241,2026-12-26,سارة أحمد,01000000001,Cairo,Wool coat - beige,1,New,2026-12-26,1250
+MN-10242,2026-12-24,Mona Adel,01000000002,Giza,Lips set - black,2,Pending,2026-12-24,640
+MN-10243,2026-12-20,هدى مصطفى,01000000003,Alexandria,Key holder - grey,1,Printed,2026-12-21,210
+MN-10244,2026-12-18,Nour Hassan,01000000004,Cairo,Charge cable set,1,Shipped,2026-12-19,180
+MN-10245,2026-12-27,Aya Khaled,01000000005,Mansoura,Wool coat - black,1,New,2026-12-27,1250
+MN-10246,2026-12-15,ريم سمير,01000000006,Tanta,Lips set - white,3,Delivered,2026-12-17,960
+MN-10247,2026-12-22,Salma Fathy,01000000007,Cairo,Key holder - black,1,Cancelled,2026-12-23,210
+MN-10248,2026-12-12,منة الله,01000000008,Giza,Wool coat - grey,1,Returned,2026-12-16,1250
+MN-10249,2026-12-25,Hana Youssef,01000000009,Alexandria,Charge cable set,2,Pending,2026-12-25,360
+MN-10250,2026-12-23,يارا إبراهيم,01000000010,Cairo,Lips set - grey,1,Printed,2026-12-24,320
+MN-10251,2026-12-11,Dina Magdy,01000000011,Suez,Key holder - white,1,Delivered,2026-12-14,210
+MN-10252,2026-12-19,Farida Ali,01000000012,Cairo,Wool coat - beige,1,Returned,2026-12-22,1250

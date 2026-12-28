@@ -1,0 +1,1021 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MENNOVA Operation Follow-up Dashboard</title>
+<style>
+  :root{
+    --bg:#f7f4ed;
+    --card:#fffdf8;
+    --line:#e6dfd2;
+    --ink:#2f3b34;
+    --ink-soft:#6d7a71;
+    --accent:#2f6b4f;
+    --accent-soft:#e8f0e9;
+    --shadow:0 1px 2px rgba(47,59,52,.06), 0 8px 24px rgba(47,59,52,.05);
+    --radius:14px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--bg);
+    color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,"Noto Sans Arabic",sans-serif;
+    font-size:15px;
+    line-height:1.45;
+    -webkit-font-smoothing:antialiased;
+  }
+  .ar{font-size:12.5px;color:var(--ink-soft);direction:rtl;unicode-bidi:isolate}
+  .ar-inline{font-size:12.5px;color:var(--ink-soft);font-weight:400;direction:rtl;unicode-bidi:isolate}
+  .hidden{display:none !important}
+
+  header.top{
+    display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between;
+    padding:20px 28px;background:var(--card);border-bottom:1px solid var(--line);
+  }
+  .brand{display:flex;gap:14px;align-items:center;min-width:0}
+  .logo{
+    width:42px;height:42px;border-radius:12px;flex:0 0 auto;
+    background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;
+    font-weight:700;font-size:19px;letter-spacing:.5px;
+  }
+  h1{font-size:19px;margin:0;font-weight:650;letter-spacing:-.2px}
+  header .meta{text-align:right}
+  header .meta .date{font-size:13px;color:var(--ink-soft)}
+  header .meta .ar{text-align:right}
+
+  main{max-width:1240px;margin:0 auto;padding:22px 20px 60px}
+
+  .upload-card{
+    background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+    box-shadow:var(--shadow);padding:16px 18px;margin-bottom:18px;
+    display:flex;flex-wrap:wrap;align-items:center;gap:14px;
+  }
+  .upload-btn{
+    position:relative;overflow:hidden;display:inline-flex;align-items:center;gap:8px;
+    background:var(--accent);color:#fff;border-radius:10px;padding:9px 16px;
+    font-size:14px;font-weight:600;cursor:pointer;
+  }
+  .upload-btn input{position:absolute;inset:0;opacity:0;cursor:pointer;width:100%}
+  .upload-card .hint{font-size:12.5px;color:var(--ink-soft);max-width:420px}
+  .link{
+    background:none;border:none;color:var(--accent);font-size:13px;cursor:pointer;
+    text-decoration:underline;padding:0;font-family:inherit;
+  }
+
+  .cards{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:18px}
+  .card{
+    background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+    box-shadow:var(--shadow);padding:16px 18px;
+  }
+  .card .k{font-size:12px;text-transform:uppercase;letter-spacing:.6px;color:var(--ink-soft);font-weight:600}
+  .card .v{font-size:30px;font-weight:650;margin-top:6px;letter-spacing:-.5px}
+  .card .s{font-size:12px;color:var(--ink-soft);margin-top:2px;direction:rtl;text-align:left}
+
+  .panel{
+    background:var(--card);border:1px solid var(--line);border-radius:var(--radius);
+    box-shadow:var(--shadow);padding:18px;margin-bottom:18px;
+  }
+  .panel h2{font-size:15px;margin:0 0 4px;font-weight:650}
+  .chart-wrap{display:flex;gap:26px;align-items:center;flex-wrap:wrap;margin-top:10px}
+  #pie{flex:0 0 auto}
+  #legend{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:6px 22px;flex:1}
+  #legend li{display:flex;align-items:center;gap:8px;font-size:13px}
+  #legend .sw{width:10px;height:10px;border-radius:3px;flex:0 0 auto}
+  #legend .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #legend .ct{color:var(--ink-soft);font-variant-numeric:tabular-nums}
+  #legend .pc{color:var(--ink);font-variant-numeric:tabular-nums;font-weight:600;width:52px;text-align:right}
+
+  .table-head{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:6px}
+  .tabs{display:flex;gap:6px;background:var(--accent-soft);padding:4px;border-radius:11px}
+  .tab{
+    background:none;border:none;font-family:inherit;font-size:13.5px;font-weight:600;color:var(--ink-soft);
+    padding:7px 13px;border-radius:8px;cursor:pointer;
+  }
+  .tab.active{background:#fff;color:var(--accent);box-shadow:0 1px 2px rgba(47,59,52,.10)}
+  .tools{display:flex;gap:8px;flex-wrap:wrap}
+  .tools button{
+    font-family:inherit;font-size:13px;font-weight:600;color:var(--accent);
+    background:#fff;border:1px solid var(--line);border-radius:9px;padding:8px 12px;cursor:pointer;
+  }
+  .tools button:hover{background:var(--accent-soft)}
+  .table-sub{font-size:13px;color:var(--ink-soft);margin:4px 0 10px}
+  #search{
+    width:100%;max-width:340px;font-family:inherit;font-size:13.5px;padding:9px 12px;
+    border:1px solid var(--line);border-radius:9px;background:#fff;color:var(--ink);margin-bottom:10px;
+  }
+  .table-scroll{overflow:auto;border:1px solid var(--line);border-radius:11px;max-height:70vh}
+  table{border-collapse:separate;border-spacing:0;width:100%;font-size:13px}
+  thead th{
+    position:sticky;top:0;z-index:2;background:#f1ece1;text-align:left;font-weight:650;
+    padding:10px 12px;border-bottom:1px solid var(--line);white-space:nowrap;font-size:12px;
+    text-transform:uppercase;letter-spacing:.4px;color:#5a665e;
+  }
+  tbody td{padding:9px 12px;border-bottom:1px solid #f0ebe0;vertical-align:middle;white-space:nowrap}
+  tbody tr:hover td{background:#faf7f0}
+  td.num{font-variant-numeric:tabular-nums}
+  td.code{font-weight:600;font-variant-numeric:tabular-nums}
+  td.wrap{white-space:normal;min-width:170px;max-width:260px}
+  th.pin,td.pin{position:sticky;background:var(--card);z-index:1}
+  thead th.pin{background:#f1ece1;z-index:3}
+  td.pin-act,th.pin-act{right:210px;width:160px;min-width:160px;max-width:160px;box-shadow:-1px 0 0 var(--line)}
+  td.pin-fb,th.pin-fb{right:0;width:210px;min-width:210px;max-width:210px;box-shadow:-8px 0 10px -8px rgba(47,59,52,.18)}
+  tbody tr:hover td.pin{background:#faf7f0}
+  td a.tel{color:var(--accent);text-decoration:none;font-variant-numeric:tabular-nums}
+  td a.tel:hover{text-decoration:underline}
+  select.act,input.fb{
+    font-family:inherit;font-size:12.5px;padding:6px 8px;border:1px solid var(--line);
+    border-radius:8px;background:#fff;color:var(--ink);
+  }
+  select.act{min-width:150px}
+  input.fb{min-width:180px;width:100%}
+  .empty{padding:34px 16px;text-align:center;color:var(--ink-soft);font-size:13.5px}
+  .save-note{font-size:12px;color:var(--ink-soft);margin-top:10px}
+  .flash{
+    position:fixed;left:50%;transform:translateX(-50%);bottom:22px;background:var(--accent);color:#fff;
+    padding:9px 16px;border-radius:10px;font-size:13px;box-shadow:var(--shadow);opacity:0;pointer-events:none;
+    transition:opacity .18s;
+  }
+  .flash.on{opacity:1}
+  .mobile-list{display:none}
+  .mcard{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:10px;background:#fffdf9}
+  .mcard-top{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+  .mcode{font-weight:650;font-variant-numeric:tabular-nums;font-size:14px}
+  .mstatus{font-size:12px;color:#5a665e;background:#f1ece1;padding:3px 9px;border-radius:99px;white-space:nowrap}
+  .mname{font-weight:600;margin-top:7px}
+  .mline{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--ink-soft);margin-top:3px}
+  .mprod{font-size:13px;color:var(--ink-soft);margin-top:3px}
+  .mctl{display:grid;grid-template-columns:1fr;gap:8px;margin-top:11px}
+  .mctl select,.mctl input{width:100%}
+  @media (max-width:820px){
+    .table-scroll{display:none}
+    .mobile-list{display:block}
+    .cards{grid-template-columns:repeat(2,1fr)}
+    header.top{padding:16px}
+    main{padding:16px 12px 50px}
+  }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <div class="logo">M</div>
+    <div>
+      <h1>MENNOVA Operation Follow-up Dashboard</h1>
+      <div class="ar">متابعة أوردرات العملاء</div>
+    </div>
+  </div>
+  <div class="meta">
+    <div class="date" id="lastUpdated">No file loaded</div>
+    <div class="ar" id="lastUpdatedAr">لسه مفيش ملف</div>
+  </div>
+</header>
+
+<main>
+  <section class="upload-card">
+    <label class="upload-btn">
+      Upload today's CSV
+      <input type="file" id="fileInput" accept=".csv,text/csv,text/plain">
+    </label>
+    <div>
+      <div class="ar" style="text-align:left">ارفعي ملف الأوردرات بتاع النهاردة</div>
+      <div class="hint" id="fileInfo">The file opens in this browser only. Nothing is uploaded to any server.</div>
+    </div>
+    <button class="link" id="sampleBtn">Load a sample file</button>
+  </section>
+
+  <section class="cards">
+    <div class="card">
+      <div class="k">Open orders</div>
+      <div class="v" id="cOpen">—</div>
+      <div class="s">أوردرات مفتوحة</div>
+    </div>
+    <div class="card">
+      <div class="k">Stalled</div>
+      <div class="v" id="cStalled">—</div>
+      <div class="s">واقفة أكتر من المسموح</div>
+    </div>
+    <div class="card">
+      <div class="k">Oldest open order</div>
+      <div class="v" id="cOldest">—</div>
+      <div class="s">أقدم أوردر مفتوح (أيام)</div>
+    </div>
+    <div class="card">
+      <div class="k">Orders in file</div>
+      <div class="v" id="cTotal">—</div>
+      <div class="s">إجمالي الأوردرات في الملف</div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Orders by status <span class="ar-inline">الأوردرات حسب الحالة</span></h2>
+    <div class="chart-wrap">
+      <svg id="pie" width="240" height="240" viewBox="0 0 240 240" role="img" aria-label="Orders by status"></svg>
+      <ul id="legend"></ul>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="table-head">
+      <div class="tabs">
+        <button class="tab active" data-tab="follow">Follow-up <span class="ar-inline">المتابعة</span></button>
+        <button class="tab" data-tab="returns">Returns &amp; cancellations <span class="ar-inline">المرتجعات</span></button>
+      </div>
+      <div class="tools">
+        <button id="copyBtn">Copy order codes</button>
+        <button id="exportBtn">Export feedback</button>
+      </div>
+    </div>
+    <div class="table-sub" id="tableSub"></div>
+    <div id="searchWrap" class="hidden"><input id="search" type="search" placeholder="Search name, phone, code, product…"></div>
+    <div class="table-scroll"><table id="grid"><thead></thead><tbody></tbody></table></div>
+    <div id="mobileList" class="mobile-list"></div>
+    <div class="save-note">Action and Feedback save in this browser only. <span class="ar">الأكشن والفيدباك بيتحفظوا في المتصفح ده بس.</span></div>
+  </section>
+</main>
+
+<div class="flash" id="flash"></div>
+
+<script>
+/* ============================================================
+   CONFIG - the only part that normally needs editing.
+   ============================================================ */
+const CONFIG = {
+  // An order counts as stalled after this many days in its current status.
+  stalledDays: 3,
+  stalledDaysShipping: 5,
+
+  // Words that put a status in a group. Matched inside the status text,
+  // lower-cased, so "Cancelled", "ملغي" and "Order Cancelled" all match.
+  statusGroups: {
+    cancelled: ["cancel", "ملغي", "ملغى", "الغاء", "إلغاء", "رفض", "refus"],
+    returned:  ["return", "مرتجع", "مرتجعات", "استرجاع", "retour"],
+    delivered: ["deliver", "تسليم", "تم التسليم", "completed", "مكتمل", "تم الاستلام", "received", "recieved", "done"]
+  },
+  shippingWords: ["ship", "شحن", "delivery", "توصيل", "out for"],
+
+  // The Action dropdown. Edit freely; saved answers keep their text.
+  actions: [
+    "Called - confirmed",
+    "No answer",
+    "Phone off",
+    "Postponed",
+    "Wrong number",
+    "Cancelled by customer",
+    "Follow up later",
+    "Sent to shipping",
+    "Resolved"
+  ],
+
+  // Column names are auto-detected; these are the words looked for in the
+  // file's header row (lower-cased, Arabic and English).
+  columns: {
+    code:      ["order code", "order id", "code", "order no", "order number", "order", "كود", "كود الاوردر", "رقم الاوردر", "رقم الطلب", "الأوردر"],
+    name:      ["customer name", "customer", "client name", "client", "name", "اسم العميل", "الاسم", "العميل"],
+    phone:     ["phone number", "phone", "mobile", "tel", "telephone", "موبايل", "الموبايل", "تليفون", "التليفون", "هاتف", "الهاتف", "رقم الموبايل"],
+    product:   ["product name", "product", "item", "المنتج", "اسم المنتج", "الصنف"],
+    status:    ["order status", "status", "الحالة", "حالة الاوردر", "حالة الطلب", "الستاتس"],
+    date:      ["order date", "date", "created at", "created", "التاريخ", "تاريخ الطلب", "تاريخ الاوردر"],
+    statusDate:["status date", "last update", "last updated", "updated at", "updated", "تاريخ التحديث", "اخر تحديث", "آخر تحديث"],
+    governorate:["governorate", "city", "محافظة", "المحافظة", "المدينة"]
+  }
+};
+
+/* ============================================================ */
+const STATE = {
+  headers: [],
+  rows: [],
+  cols: {},
+  fileName: "",
+  loadedAt: null,
+  tab: "follow",
+  feedback: {},      // key -> {action, feedback, at}
+  search: ""
+};
+
+const $ = (s, r) => (r || document).querySelector(s);
+const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+const FB_KEY = "mennova-feedback-v1";
+const DATA_KEY = "mennova-data-v1";
+
+const PALETTE = ["#2f6b4f","#6f9a7f","#a8c3ae","#d9c9a3","#c9a86a","#8d9aa5","#b6a79b","#7d6b5d","#a3b18a","#cfd8c7","#9c8f7a","#7f9a8c"];
+
+/* ---------- text helpers ---------- */
+function norm(s){
+  return String(s == null ? "" : s)
+    .toLowerCase()
+    .replace(/[\u064B-\u0652]/g, "")
+    .replace(/[أإآ]/g, "ا")
+    .replace(/ى/g, "ي")
+    .replace(/ة/g, "ه")
+    .replace(/[_\-\/]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function classify(status){
+  const s = norm(status);
+  if (!s) return "open";
+  for (const k of CONFIG.statusGroups.cancelled) if (s.includes(norm(k))) return "cancelled";
+  for (const k of CONFIG.statusGroups.returned)  if (s.includes(norm(k))) return "returned";
+  for (const k of CONFIG.statusGroups.delivered) if (s.includes(norm(k))) return "delivered";
+  return "open";
+}
+
+function isShipping(status){
+  const s = norm(status);
+  return CONFIG.shippingWords.some(w => s.includes(norm(w)));
+}
+
+/* ---------- CSV ---------- */
+function detectDelimiter(text){
+  const first = text.split(/\r?\n/).slice(0, 5).join("\n");
+  const counts = {",": 0, ";": 0, "\t": 0};
+  let inQ = false;
+  for (let i = 0; i < first.length; i++){
+    const c = first[i];
+    if (c === '"') inQ = !inQ;
+    else if (!inQ && counts[c] !== undefined) counts[c]++;
+  }
+  return Object.keys(counts).sort((a,b) => counts[b] - counts[a])[0];
+}
+
+function parseCSV(text){
+  const delim = detectDelimiter(text);
+  const rows = [];
+  let row = [], field = "", inQ = false;
+  for (let i = 0; i < text.length; i++){
+    const c = text[i];
+    if (inQ){
+      if (c === '"'){
+        if (text[i+1] === '"'){ field += '"'; i++; }
+        else inQ = false;
+      } else field += c;
+    } else {
+      if (c === '"') inQ = true;
+      else if (c === delim){ row.push(field); field = ""; }
+      else if (c === "\n"){ row.push(field); rows.push(row); row = []; field = ""; }
+      else if (c === "\r"){ /* skip */ }
+      else field += c;
+    }
+  }
+  if (field.length || row.length){ row.push(field); rows.push(row); }
+  return rows.filter(r => r.some(v => String(v).trim() !== ""));
+}
+
+function decodeBuffer(buf){
+  const bytes = new Uint8Array(buf);
+  let text;
+  try {
+    text = new TextDecoder("utf-8", {fatal: true}).decode(bytes);
+  } catch (e){
+    try { text = new TextDecoder("windows-1256").decode(bytes); }
+    catch (e2){ text = new TextDecoder("utf-8").decode(bytes); }
+  }
+  return text.replace(/^\uFEFF/, "");
+}
+
+/* ---------- dates ---------- */
+function parseDate(v){
+  const s = String(v || "").trim();
+  if (!s) return null;
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (m) return new Date(+m[1], +m[2]-1, +m[3]);
+  m = s.match(/^(\d{1,2})[\/\.\-](\d{1,2})[\/\.\-](\d{2,4})/);
+  if (m){
+    let d = +m[1], mo = +m[2], y = +m[3];
+    if (y < 100) y += 2000;
+    if (d > 12 && mo <= 12){ /* day first */ }
+    else if (mo > 12 && d <= 12){ const t = d; d = mo; mo = t; }
+    return new Date(y, mo-1, d);
+  }
+  const d2 = new Date(s);
+  return isNaN(d2.getTime()) ? null : d2;
+}
+
+function daysSince(d){
+  if (!d) return null;
+  const a = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const n = new Date();
+  const b = new Date(n.getFullYear(), n.getMonth(), n.getDate());
+  return Math.round((b - a) / 86400000);
+}
+
+function fmtDateTime(d){
+  return d.toLocaleString("en-GB", {day:"2-digit", month:"short", year:"numeric", hour:"2-digit", minute:"2-digit"});
+}
+
+/* ---------- column detection ---------- */
+function detectColumns(headers){
+  const out = {};
+  const normed = headers.map(norm);
+  for (const key of Object.keys(CONFIG.columns)){
+    const aliases = CONFIG.columns[key].map(norm);
+    let idx = -1;
+    // exact match first
+    for (const a of aliases){ idx = normed.indexOf(a); if (idx !== -1) break; }
+    // then contains
+    if (idx === -1){
+      for (let i = 0; i < normed.length; i++){
+        if (aliases.some(a => a && (normed[i] === a || normed[i].includes(a)))){ idx = i; break; }
+      }
+    }
+    out[key] = idx;
+  }
+  // status must not swallow the status-date column
+  if (out.status !== -1 && out.status === out.statusDate){
+    out.statusDate = -1;
+    const normedNoDate = normed.map((h, i) => (i === out.status ? "" : h));
+    const di = normedNoDate.findIndex(h => h && (h.includes("update") || h.includes("تحديث")));
+    if (di !== -1) out.statusDate = di;
+  }
+  return out;
+}
+
+/* ---------- storage ---------- */
+function loadFeedback(){
+  try { STATE.feedback = JSON.parse(localStorage.getItem(FB_KEY) || "{}") || {}; }
+  catch (e){ STATE.feedback = {}; }
+}
+function saveFeedback(){
+  try { localStorage.setItem(FB_KEY, JSON.stringify(STATE.feedback)); } catch (e){}
+}
+function persistData(){
+  try {
+    localStorage.setItem(DATA_KEY, JSON.stringify({
+      headers: STATE.headers, rows: STATE.rows, fileName: STATE.fileName,
+      loadedAt: STATE.loadedAt
+    }));
+  } catch (e){ /* too big for this browser: the file simply needs re-uploading */ }
+}
+function restoreData(){
+  try {
+    const raw = localStorage.getItem(DATA_KEY);
+    if (!raw) return false;
+    const d = JSON.parse(raw);
+    if (!d || !d.rows || !d.rows.length) return false;
+    STATE.headers = d.headers; STATE.rows = d.rows;
+    STATE.fileName = d.fileName || ""; STATE.loadedAt = d.loadedAt || null;
+    STATE.cols = detectColumns(STATE.headers);
+    return true;
+  } catch (e){ return false; }
+}
+
+/* ---------- loading a file ---------- */
+function loadTable(rows, fileName){
+  if (!rows.length) return flash("The file looks empty");
+  const headers = rows[0].map(h => String(h).replace(/\s+/g, " ").trim());
+  const body = rows.slice(1).map((r, idx) => {
+    const o = [];
+    for (let i = 0; i < headers.length; i++) o.push(r[i] == null ? "" : String(r[i]));
+    o.__id = idx;
+    return o;
+  });
+  STATE.headers = headers;
+  STATE.rows = body;
+  STATE.cols = detectColumns(headers);
+  STATE.fileName = fileName || "";
+  STATE.loadedAt = Date.now();
+  persistData();
+  render();
+  flash("Loaded " + body.length.toLocaleString("en-US") + " orders");
+}
+
+function handleFile(file){
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const text = decodeBuffer(reader.result);
+      const rows = parseCSV(text);
+      loadTable(rows, file.name);
+    } catch (e){
+      flash("Could not read this file");
+    }
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+/* ---------- row helpers ---------- */
+function cell(row, key){
+  const i = STATE.cols[key];
+  return i != null && i >= 0 ? (row[i] || "") : "";
+}
+
+function rowKey(row){
+  const code = cell(row, "code");
+  if (code && String(code).trim()) return String(code).trim();
+  return "row-" + (row.__id != null ? row.__id : "");
+}
+
+function rowDays(row){
+  const sd = STATE.cols.statusDate >= 0 ? parseDate(row[STATE.cols.statusDate]) : null;
+  const od = STATE.cols.date >= 0 ? parseDate(row[STATE.cols.date]) : null;
+  return daysSince(sd || od);
+}
+
+function isStalled(row){
+  const d = rowDays(row);
+  if (d == null) return false;
+  const limit = isShipping(cell(row, "status")) ? CONFIG.stalledDaysShipping : CONFIG.stalledDays;
+  return d > limit;
+}
+
+function openRows(){
+  return STATE.rows.filter(r => classify(cell(r, "status")) === "open");
+}
+function returnRows(){
+  return STATE.rows.filter(r => {
+    const g = classify(cell(r, "status"));
+    return g === "cancelled" || g === "returned";
+  });
+}
+
+/* ---------- rendering ---------- */
+function render(){
+  renderHeader();
+  renderCards();
+  renderChart();
+  renderTable();
+}
+
+function renderHeader(){
+  const el = $("#lastUpdated"), ar = $("#lastUpdatedAr");
+  if (STATE.loadedAt){
+    el.textContent = "Last updated: " + fmtDateTime(new Date(STATE.loadedAt));
+    ar.textContent = STATE.fileName ? ("الملف: " + STATE.fileName) : "تم تحميل الملف";
+  } else {
+    el.textContent = "No file loaded";
+    ar.textContent = "لسه مفيش ملف";
+  }
+}
+
+function renderCards(){
+  if (!STATE.rows.length){
+    ["#cOpen","#cStalled","#cOldest","#cTotal"].forEach(s => $(s).textContent = "—");
+    return;
+  }
+  const open = openRows();
+  const stalled = open.filter(isStalled);
+  const oldest = open.reduce((m, r) => { const d = rowDays(r); return d != null && d > m ? d : m; }, 0);
+  $("#cOpen").textContent = open.length.toLocaleString("en-US");
+  $("#cStalled").textContent = stalled.length.toLocaleString("en-US");
+  $("#cOldest").textContent = open.length ? oldest : 0;
+  $("#cTotal").textContent = STATE.rows.length.toLocaleString("en-US");
+}
+
+function renderChart(){
+  const svg = $("#pie"), legend = $("#legend");
+  legend.innerHTML = "";
+  svg.innerHTML = "";
+  const counts = new Map();
+  for (const r of STATE.rows){
+    const s = (cell(r, "status") || "Unknown").trim() || "Unknown";
+    counts.set(s, (counts.get(s) || 0) + 1);
+  }
+  const entries = Array.from(counts.entries()).sort((a,b) => b[1] - a[1]);
+  const total = STATE.rows.length;
+  if (!total){
+    svg.innerHTML = '<circle cx="120" cy="120" r="90" fill="none" stroke="#ece6da" stroke-width="34"/>' +
+      '<text x="120" y="118" text-anchor="middle" font-size="13" fill="#6d7a71">No file loaded</text>' +
+      '<text x="120" y="140" text-anchor="middle" font-size="12" fill="#98a29a">لسه مفيش ملف</text>';
+    return;
+  }
+  const cx = 120, cy = 120, R = 108, r0 = 66;
+  let angle = -Math.PI/2;
+  entries.forEach(([name, n], i) => {
+    const frac = n / total;
+    const a1 = angle + frac * Math.PI * 2;
+    const color = PALETTE[i % PALETTE.length];
+    const large = (a1 - angle) > Math.PI ? 1 : 0;
+    const x0 = cx + R*Math.cos(angle), y0 = cy + R*Math.sin(angle);
+    const x1 = cx + R*Math.cos(a1),   y1 = cy + R*Math.sin(a1);
+    const x2 = cx + r0*Math.cos(a1),  y2 = cy + r0*Math.sin(a1);
+    const x3 = cx + r0*Math.cos(angle), y3 = cy + r0*Math.sin(angle);
+    if (frac > 0.9999){
+      svg.insertAdjacentHTML("beforeend",
+        '<circle cx="'+cx+'" cy="'+cy+'" r="'+((R+r0)/2)+'" fill="none" stroke="'+color+'" stroke-width="'+(R-r0)+'"/>');
+    } else if (frac > 0){
+      svg.insertAdjacentHTML("beforeend",
+        '<path d="M'+x0.toFixed(2)+' '+y0.toFixed(2)+
+        ' A'+R+' '+R+' 0 '+large+' 1 '+x1.toFixed(2)+' '+y1.toFixed(2)+
+        ' L'+x2.toFixed(2)+' '+y2.toFixed(2)+
+        ' A'+r0+' '+r0+' 0 '+large+' 0 '+x3.toFixed(2)+' '+y3.toFixed(2)+' Z" fill="'+color+'"/>');
+    }
+    angle = a1;
+    const pct = (frac * 100).toFixed(frac < 0.01 ? 2 : 1);
+    legend.insertAdjacentHTML("beforeend",
+      '<li><span class="sw" style="background:'+color+'"></span>' +
+      '<span class="nm" dir="auto" title="'+name.replace(/"/g,'&quot;')+'">'+name+'</span>' +
+      '<span class="ct">'+n.toLocaleString("en-US")+'</span>' +
+      '<span class="pc">'+pct+'%</span></li>');
+  });
+  svg.insertAdjacentHTML("beforeend",
+    '<text x="120" y="116" text-anchor="middle" font-size="24" font-weight="650" fill="#2f3b34">'+total.toLocaleString("en-US")+'</text>' +
+    '<text x="120" y="136" text-anchor="middle" font-size="11" fill="#6d7a71">orders</text>');
+}
+
+function tableColumns(){
+  // Key columns stay left and visible; the file's other columns follow them.
+  const used = new Set();
+  const keyOrder = ["code","name","phone","product","status"];
+  const keys = [];
+  for (const k of keyOrder){
+    const i = STATE.cols[k];
+    if (i != null && i >= 0 && !used.has(i)){ keys.push({idx:i, key:k, label:STATE.headers[i] || k}); used.add(i); }
+  }
+  // Date / last update feed the Days column, so they are not repeated.
+  [STATE.cols.date, STATE.cols.statusDate].forEach(i => { if (i != null && i >= 0) used.add(i); });
+
+  const shown = STATE.tab === "returns" ? returnRows() : openRows();
+  const scan = shown.slice(0, 300);
+  const extras = [];
+  STATE.headers.forEach((h, i) => {
+    if (used.has(i)) return;
+    const filled = scan.filter(r => String(r[i] || "").trim() !== "").length;
+    if (scan.length && filled / scan.length >= 0.5){
+      extras.push({idx:i, key:"other", label:h});
+      used.add(i);
+    }
+  });
+  return {keys, extras};
+}
+
+function makeSelect(key){
+  const saved = STATE.feedback[key] || {};
+  const sel = document.createElement("select");
+  sel.className = "act";
+  sel.dataset.key = key;
+  const opt0 = document.createElement("option");
+  opt0.value = ""; opt0.textContent = "—";
+  sel.appendChild(opt0);
+  CONFIG.actions.forEach(a => {
+    const o = document.createElement("option");
+    o.value = a; o.textContent = a;
+    sel.appendChild(o);
+  });
+  if (saved.action && !CONFIG.actions.includes(saved.action)){
+    const o = document.createElement("option");
+    o.value = saved.action; o.textContent = saved.action;
+    sel.appendChild(o);
+  }
+  sel.value = saved.action || "";
+  sel.addEventListener("change", () => {
+    const cur = STATE.feedback[key] || {};
+    STATE.feedback[key] = {action: sel.value, feedback: cur.feedback || "", at: Date.now()};
+    saveFeedback();
+    flash("Saved");
+  });
+  return sel;
+}
+
+function makeInput(key){
+  const saved = STATE.feedback[key] || {};
+  const inp = document.createElement("input");
+  inp.className = "fb";
+  inp.type = "text";
+  inp.dir = "auto";
+  inp.placeholder = "Write the reply…";
+  inp.value = saved.feedback || "";
+  let t = null;
+  inp.addEventListener("input", () => {
+    clearTimeout(t);
+    t = setTimeout(() => {
+      const cur = STATE.feedback[key] || {action: "", feedback: ""};
+      STATE.feedback[key] = {action: cur.action || "", feedback: inp.value, at: Date.now()};
+      saveFeedback();
+      flash("Saved");
+    }, 500);
+  });
+  return inp;
+}
+
+const LIMIT = 250;
+
+function visibleRows(){
+  const isReturns = STATE.tab === "returns";
+  let rows = isReturns ? returnRows() : openRows();
+  if (isReturns){
+    rows = rows.slice().sort((a,b) => {
+      const da = rowDays(a), db = rowDays(b);
+      return (db == null ? -1 : db) - (da == null ? -1 : da);
+    });
+  } else {
+    rows = rows.slice().sort((a,b) => {
+      const sa = isStalled(a) ? 1 : 0, sb = isStalled(b) ? 1 : 0;
+      if (sa !== sb) return sb - sa;
+      const da = rowDays(a), db = rowDays(b);
+      return (db == null ? -1 : db) - (da == null ? -1 : da);
+    });
+  }
+  if (STATE.search){
+    const q = norm(STATE.search);
+    rows = rows.filter(r => r.some(v => norm(v).includes(q)));
+  }
+  return rows;
+}
+
+function renderTable(){
+  const isReturns = STATE.tab === "returns";
+  const rows = visibleRows();
+
+  $("#searchWrap").classList.toggle("hidden", !isReturns);
+  const sub = $("#tableSub");
+  if (!STATE.rows.length){
+    sub.textContent = "Upload today's orders file to start.";
+  } else if (isReturns){
+    sub.textContent = returnRows().length.toLocaleString("en-US") + " returned or cancelled orders · newest first";
+  } else {
+    const stalled = openRows().filter(isStalled).length;
+    sub.textContent = openRows().length.toLocaleString("en-US") + " open orders · " +
+      stalled + " stalled first, then oldest · stalled = more than " + CONFIG.stalledDays + " days (" +
+      CONFIG.stalledDaysShipping + " for shipping)";
+  }
+
+  const {keys, extras} = tableColumns();
+  const hasDays = STATE.cols.date >= 0 || STATE.cols.statusDate >= 0;
+  const span = keys.length + extras.length + (hasDays ? 1 : 0) + 2;
+  const table = $("#grid"), thead = table.tHead, tbody = table.tBodies[0];
+
+  thead.innerHTML = "";
+  const trh = document.createElement("tr");
+  keys.forEach(c => { const th = document.createElement("th"); th.textContent = c.label; trh.appendChild(th); });
+  if (hasDays){ const th = document.createElement("th"); th.textContent = "Days"; trh.appendChild(th); }
+  extras.forEach(c => { const th = document.createElement("th"); th.textContent = c.label; trh.appendChild(th); });
+  const thA = document.createElement("th"); thA.className = "pin pin-act"; thA.textContent = "Action"; trh.appendChild(thA);
+  const thF = document.createElement("th"); thF.className = "pin pin-fb"; thF.textContent = "Feedback"; trh.appendChild(thF);
+  thead.appendChild(trh);
+
+  tbody.innerHTML = "";
+  if (!STATE.rows.length){
+    tbody.innerHTML = '<tr><td colspan="'+span+'"><div class="empty">No file loaded yet. Upload the orders CSV above.<br><span class="ar" style="display:inline-block;margin-top:6px">ارفعي ملف الأوردرات من فوق</span></div></td></tr>';
+    renderMobile(rows);
+    return;
+  }
+  if (!rows.length){
+    tbody.innerHTML = '<tr><td colspan="'+span+'"><div class="empty">Nothing here right now.</div></td></tr>';
+    renderMobile(rows);
+    return;
+  }
+
+  const shown = rows.slice(0, STATE.limit || LIMIT);
+  const frag = document.createDocumentFragment();
+
+  shown.forEach(r => {
+    const tr = document.createElement("tr");
+    const addCell = (c) => {
+      const td = document.createElement("td");
+      const v = r[c.idx] == null ? "" : String(r[c.idx]);
+      td.dir = "auto";
+      if (c.key === "code") td.className = "code";
+      else if (c.key === "other") td.className = "wrap";
+      if (c.key === "phone"){
+        const digits = v.replace(/[^\d+]/g, "");
+        if (digits.length >= 7){
+          const a = document.createElement("a");
+          a.href = "tel:" + digits;
+          a.className = "tel";
+          a.textContent = v;
+          td.appendChild(a);
+        } else td.textContent = v;
+      } else td.textContent = v;
+      tr.appendChild(td);
+    };
+    keys.forEach(addCell);
+    if (hasDays){
+      const td = document.createElement("td");
+      const d = rowDays(r);
+      td.className = "num";
+      td.textContent = d == null ? "" : d;
+      tr.appendChild(td);
+    }
+    extras.forEach(addCell);
+
+    const key = rowKey(r);
+    const tdA = document.createElement("td");
+    tdA.className = "pin pin-act";
+    tdA.appendChild(makeSelect(key));
+    tr.appendChild(tdA);
+
+    const tdF = document.createElement("td");
+    tdF.className = "pin pin-fb";
+    tdF.appendChild(makeInput(key));
+    tr.appendChild(tdF);
+
+    frag.appendChild(tr);
+  });
+  tbody.appendChild(frag);
+
+  if (rows.length > shown.length){
+    const rest = rows.length - shown.length;
+    const trm = document.createElement("tr");
+    const tdm = document.createElement("td");
+    tdm.colSpan = span;
+    tdm.style.textAlign = "center";
+    tdm.style.padding = "14px";
+    const btn = document.createElement("button");
+    btn.className = "link";
+    btn.textContent = "Show " + Math.min(LIMIT, rest) + " more (" + rest + " left)";
+    btn.addEventListener("click", () => {
+      STATE.limit = (STATE.limit || LIMIT) + LIMIT;
+      renderTable();
+    });
+    tdm.appendChild(btn);
+    trm.appendChild(tdm);
+    tbody.appendChild(trm);
+  }
+
+  renderMobile(rows);
+}
+
+function renderMobile(rows){
+  const box = $("#mobileList");
+  box.innerHTML = "";
+  if (!STATE.rows.length){
+    box.innerHTML = '<div class="empty">No file loaded yet.<br><span class="ar">ارفعي ملف الأوردرات من فوق</span></div>';
+    return;
+  }
+  if (!rows.length){
+    box.innerHTML = '<div class="empty">Nothing here right now.</div>';
+    return;
+  }
+  const shown = rows.slice(0, STATE.limit || LIMIT);
+  shown.forEach(r => {
+    const key = rowKey(r);
+    const card = document.createElement("div");
+    card.className = "mcard";
+
+    const top = document.createElement("div");
+    top.className = "mcard-top";
+    const code = document.createElement("span");
+    code.className = "mcode";
+    code.textContent = cell(r, "code") || "—";
+    const st = document.createElement("span");
+    st.className = "mstatus";
+    st.textContent = cell(r, "status") || "";
+    top.appendChild(code); top.appendChild(st);
+    card.appendChild(top);
+
+    const nm = document.createElement("div");
+    nm.className = "mname";
+    nm.dir = "auto";
+    nm.textContent = cell(r, "name");
+    card.appendChild(nm);
+
+    const line = document.createElement("div");
+    line.className = "mline";
+    const phone = cell(r, "phone");
+    const digits = phone.replace(/[^\d+]/g, "");
+    if (phone){
+      const a = document.createElement("a");
+      a.className = "tel";
+      a.dir = "auto";
+      a.textContent = phone;
+      if (digits.length >= 7) a.href = "tel:" + digits;
+      line.appendChild(a);
+    }
+    const d = rowDays(r);
+    if (d != null){
+      const sp = document.createElement("span");
+      sp.textContent = d + (d === 1 ? " day" : " days");
+      line.appendChild(sp);
+    }
+    const gov = cell(r, "governorate");
+    if (gov){
+      const sp = document.createElement("span");
+      sp.dir = "auto";
+      sp.textContent = gov;
+      line.appendChild(sp);
+    }
+    card.appendChild(line);
+
+    const prod = cell(r, "product");
+    if (prod){
+      const pd = document.createElement("div");
+      pd.className = "mprod";
+      pd.dir = "auto";
+      pd.textContent = prod;
+      card.appendChild(pd);
+    }
+
+    const ctl = document.createElement("div");
+    ctl.className = "mctl";
+    ctl.appendChild(makeSelect(key));
+    ctl.appendChild(makeInput(key));
+    card.appendChild(ctl);
+
+    box.appendChild(card);
+  });
+
+  if (rows.length > shown.length){
+    const rest = rows.length - shown.length;
+    const btn = document.createElement("button");
+    btn.className = "link";
+    btn.textContent = "Show " + Math.min(LIMIT, rest) + " more (" + rest + " left)";
+    btn.style.display = "block";
+    btn.style.margin = "10px auto";
+    btn.addEventListener("click", () => {
+      STATE.limit = (STATE.limit || LIMIT) + LIMIT;
+      renderTable();
+    });
+    box.appendChild(btn);
+  }
+}
+
+/* ---------- actions ---------- */
+function flash(msg){
+  const el = $("#flash");
+  el.textContent = msg;
+  el.classList.add("on");
+  clearTimeout(flash._t);
+  flash._t = setTimeout(() => el.classList.remove("on"), 1600);
+}
+
+function currentCodes(){
+  const rows = STATE.tab === "returns" ? returnRows() : openRows();
+  return rows.map(r => rowKey(r)).filter(k => k && !k.startsWith("row-"));
+}
+
+async function copyCodes(){
+  const codes = currentCodes();
+  if (!codes.length) return flash("No order codes to copy");
+  const text = codes.join("\n");
+  try {
+    await navigator.clipboard.writeText(text);
+    flash(codes.length + " codes copied");
+  } catch (e){
+    const ta = document.createElement("textarea");
+    ta.value = text; document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); flash(codes.length + " codes copied"); }
+    catch (e2){ flash("Could not copy"); }
+    document.body.removeChild(ta);
+  }
+}
+
+function exportFeedback(){
+  const keys = Object.keys(STATE.feedback);
+  if (!keys.length) return flash("Nothing saved yet");
+  const q = v => '"' + String(v == null ? "" : v).replace(/"/g, '""') + '"';
+  const lines = ["Order Code,Action,Feedback,Updated At"];
+  keys.forEach(k => {
+    const f = STATE.feedback[k];
+    const at = f.at ? new Date(f.at).toISOString() : "";
+    lines.push([q(k), q(f.action || ""), q(f.feedback || ""), q(at)].join(","));
+  });
+  const blob = new Blob(["\uFEFF" + lines.join("\r\n")], {type:"text/csv;charset=utf-8"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "mennova-feedback-" + new Date().toISOString().slice(0,10) + ".csv";
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  flash("Feedback file downloaded");
+}
+
+/* ---------- sample file ---------- */
+const SAMPLE = [
+  ["Order Code","Date","Customer Name","Phone","Governorate","Product","Quantity","Status","Last Update","Total"],
+  ["MN-10241","2026-12-26","سارة أحمد","01000000001","Cairo","Wool coat - beige","1","New","2026-12-26",1250],
+  ["MN-10242","2026-12-24","Mona Adel","01000000002","Giza","Lips set - black","2","Pending","2026-12-24",640],
+  ["MN-10243","2026-12-20","هدى مصطفى","01000000003","Alexandria","Key holder - grey","1","Printed","2026-12-21",210],
+  ["MN-10244","2026-12-18","Nour Hassan","01000000004","Cairo","Charge cable set","1","Shipped","2026-12-19",180],
+  ["MN-10245","2026-12-27","Aya Khaled","01000000005","Mansoura","Wool coat - black","1","New","2026-12-27",1250],
+  ["MN-10246","2026-12-15","ريم سمير","01000000006","Tanta","Lips set - white","3","Delivered","2026-12-17",960],
+  ["MN-10247","2026-12-22","Salma Fathy","01000000007","Cairo","Key holder - black","1","Cancelled","2026-12-23",210],
+  ["MN-10248","2026-12-12","منة الله","01000000008","Giza","Wool coat - grey","1","Returned","2026-12-16",1250],
+  ["MN-10249","2026-12-25","Hana Youssef","01000000009","Alexandria","Charge cable set","2","Pending","2026-12-25",360],
+  ["MN-10250","2026-12-23","يارا إبراهيم","01000000010","Cairo","Lips set - grey","1","Printed","2026-12-24",320],
+  ["MN-10251","2026-12-11","Dina Magdy","01000000011","Suez","Key holder - white","1","Delivered","2026-12-14",210],
+  ["MN-10252","2026-12-19","Farida Ali","01000000012","Cairo","Wool coat - beige","1","Returned","2026-12-22",1250]
+];
+
+/* ---------- wiring ---------- */
+$("#fileInput").addEventListener("change", e => {
+  const f = e.target.files && e.target.files[0];
+  if (f) handleFile(f);
+  e.target.value = "";
+});
+$("#sampleBtn").addEventListener("click", () => {
+  loadTable(SAMPLE.map(r => r.map(String)), "sample-orders.csv");
+});
+$$(".tab").forEach(btn => btn.addEventListener("click", () => {
+  $$(".tab").forEach(b => b.classList.remove("active"));
+  btn.classList.add("active");
+  STATE.tab = btn.dataset.tab;
+  STATE.limit = 250;
+  STATE.search = "";
+  $("#search").value = "";
+  renderTable();
+}));
+$("#search").addEventListener("input", e => {
+  STATE.search = e.target.value;
+  STATE.limit = 250;
+  renderTable();
+});
+$("#copyBtn").addEventListener("click", copyCodes);
+$("#exportBtn").addEventListener("click", exportFeedback);
+
+loadFeedback();
+if (restoreData()) render(); else { render(); }
+</script>
+</body>
+</html>
