@@ -28,9 +28,10 @@
   <form class="panel auth" id="authForm">
     <h2 id="authTitle"></h2>
     <p class="hint" id="authHint"></p>
-    <label id="nameField">Name <span class="ar">الاسم</span><input id="authName" autocomplete="username" maxlength="60"></label>
-    <label>Password <span class="ar">كلمة السر</span><input id="authPass" type="password" maxlength="72"></label>
-    <label id="againField">Password again <span class="ar">كلمة السر تاني</span><input id="authAgain" type="password" autocomplete="new-password" maxlength="72"></label>
+    <label id="nameField"><span>Username <span class="ar">اسم المستخدم</span></span><input id="authName" autocomplete="username" maxlength="60"></label>
+    <label id="oldField"><span>Password now <span class="ar">كلمة السر الحالية</span></span><input id="authOld" type="password" autocomplete="current-password" maxlength="72"></label>
+    <label><span id="passLabel"></span><input id="authPass" type="password" maxlength="72"></label>
+    <label id="againField"><span>Password again <span class="ar">كلمة السر تاني</span></span><input id="authAgain" type="password" autocomplete="new-password" maxlength="72"></label>
     <p class="error" id="authError" role="alert"></p>
     <button class="btn primary" id="authGo"></button>
   </form>
@@ -83,6 +84,7 @@
     </div>
 
     <div id="insights" hidden></div>
+    <div id="activity" hidden></div>
   </section>
 </main>
 

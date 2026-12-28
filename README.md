@@ -12,10 +12,15 @@ The follow-up screen of the operations team, live at **https://mennova.whynet.sh
 - **Follow-up list** - open orders, stalled ones first (more than 3 days in a status, 5 when shipped), then the longest waiting. An order that moves to another status after its follow-up comes back as "Not followed up".
 - **Follow up again on** a day: the order shows under "Due today" when the day comes.
 - **Returns & cancellations** and **All orders**, with search and filters by status, action, governorate, courier and date.
-- **Order details** - click the code: every product, the address, the history on Vendoor and all earlier follow-ups.
+- **On Vendoor** - the order code is a link to its page on Vendoor. "Copy order codes" keeps those links when pasted into Google Sheets.
+- **Order details** - every product, the address, the history on Vendoor and who changed what.
 - **Numbers** - delivery rate, returns by product, governorate and courier, orders per day.
 - **Copy order codes** and **Export this list** work on exactly what the filters show.
-- **Team** (admins) - add people with a one-time link; each person picks their own password.
+- **Alerts** - the orders due today and the stalled ones nobody followed up, on the page and in the tab's title.
+- **Team** (admins) - every person has a username and password. Add people, switch someone off, set a new password; each person replaces the password an admin made at the first sign-in.
+- **Activity** (admins) - who changed which order, with the text before and after, and how many follow-ups each person finished.
+- **Settings** (admins) - connect a Telegram group in two steps, choose the alerts and the report times, and set after how many days an order is stalled. Telegram messages hold order codes, statuses and totals, never a customer's name, phone or address.
+- **Dark colours**, from the menu under your name.
 
 ## Without the server
 
