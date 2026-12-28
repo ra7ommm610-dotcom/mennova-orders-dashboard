@@ -212,6 +212,9 @@ function whatsapp(p){
   return d.length >= 11 ? "https://wa.me/" + d : "";
 }
 
+/** The order's page on Vendoor. Only for codes that look like Vendoor's, such as xs2761. */
+const vendoorLink = code => /^[a-z]{2}\d{3,6}$/i.test(code) ? "https://aff.ven-door.com/view-order-details/" + code : "";
+
 /* ---------- CSV ---------- */
 function detectDelimiter(text){
   const counts = {",": 0, ";": 0, "\t": 0};
@@ -292,6 +295,6 @@ function ordersFromRows(rows){
 }
 
 const Core = {CONFIG, STATUS, VIEWS, norm, statusOf, parseDate, days, dayKey, makeOrder, fromApi, group, daysIn, isStalled, hasNote, needsFollowUp,
-  isDue, select, rates, breakdown, productName, whatsapp, phoneDigits, parseCSV, decodeBuffer, csvCell, detectColumns, ordersFromRows};
+  isDue, select, rates, breakdown, productName, whatsapp, vendoorLink, phoneDigits, parseCSV, decodeBuffer, csvCell, detectColumns, ordersFromRows};
 if (typeof module !== "undefined" && module.exports) module.exports = Core; else root.Core = Core;
 })(this);

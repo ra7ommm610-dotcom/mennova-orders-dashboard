@@ -85,44 +85,59 @@ async function start(){
     $("#boot").replaceChildren(el("p", {}, "The server did not answer. Trying again… ", ar("السيرفر مش بيرد، بنحاول تاني")));
     return setTimeout(start, 5000);
   }
-  openLive();
+  S.user.must_change ? newPassword() : openLive();
 }
 // a sign-up link pasted into a tab that already shows the sign-in page only changes the part after #
 window.addEventListener("hashchange", () => { if (location.hash.startsWith("#invite=")) location.reload(); });
 let authSubmit = null;
-function authView(title, hint, isInvite, submit){
+/** kind: "in" = name and password, "new" = choose a password, "change" = the same, after giving the current one */
+function authView(title, hint, kind, submit){
+  const isInvite = kind !== "in";
   show("auth");
   $("#authTitle").textContent = title; $("#authHint").textContent = hint;
-  $("#nameField").hidden = isInvite; $("#againField").hidden = !isInvite;
+  $("#nameField").hidden = isInvite; $("#againField").hidden = !isInvite; $("#oldField").hidden = kind !== "change";
+  $("#passLabel").replaceChildren(isInvite ? "New password " : "Password ", ar(isInvite ? "كلمة السر الجديدة" : "كلمة السر"));
   $("#authPass").autocomplete = isInvite ? "new-password" : "current-password";
   $("#authGo").textContent = isInvite ? "Save and open the dashboard" : "Sign in";
-  $("#authPass").value = $("#authAgain").value = ""; $("#authError").textContent = "";
+  $("#authPass").value = $("#authAgain").value = $("#authOld").value = ""; $("#authError").textContent = "";
   authSubmit = submit;
-  $(isInvite ? "#authPass" : "#authName").focus();
+  $(kind === "change" ? "#authOld" : isInvite ? "#authPass" : "#authName").focus();
 }
 const AUTH_ERRORS = {
   wrong_login: "Wrong name or password. الاسم أو كلمة السر غلط",
   too_many_tries: "Too many tries. Wait 15 minutes. محاولات كتير، استنى ربع ساعة",
   invite_expired: "This link was used or has expired. Ask for a new one. اللينك ده اتستخدم أو انتهى",
-  password_length: "Use 8 characters or more. كلمة السر 8 حروف على الأقل"
+  password_length: "Use 8 characters or more. كلمة السر 8 حروف على الأقل",
+  wrong_old_password: "The current password is wrong. كلمة السر الحالية غلط",
+  same_password: "Choose a different password from the current one. اختار كلمة سر مختلفة"
 };
 $("#authForm").addEventListener("submit", async e => {
   e.preventDefault();
   $("#authGo").disabled = true; $("#authError").textContent = "";
-  try { S.user = await authSubmit(); S.live = true; openLive(); }
+  try { S.user = await authSubmit(); S.live = true; S.user.must_change ? newPassword($("#authPass").value) : openLive(); }
   catch (x){ $("#authError").textContent = AUTH_ERRORS[x.message] || x.shown || "The server did not answer. Try again."; }
   $("#authGo").disabled = false;
 });
 function signIn(){
   stopPolling();
-  authView("Sign in", "تسجيل الدخول", false, () => api("login", {name: $("#authName").value, password: $("#authPass").value}));
+  authView("Sign in", "تسجيل الدخول", "in", () => api("login", {name: $("#authName").value, password: $("#authPass").value}));
+}
+function samePasswords(){
+  if ($("#authPass").value !== $("#authAgain").value) throw Object.assign(new Error("again"), {shown: "The two passwords are different. كلمتين السر مش زي بعض"});
+}
+/** First sign-in with a password an admin made: the person replaces it, so only they know it. */
+function newPassword(old){
+  authView("Choose your own password", "An admin made the password you used. Pick one only you know. اختار كلمة سر جديدة محدش غيرك يعرفها", old ? "new" : "change", () => {
+    samePasswords();
+    return api("password", {old: old || $("#authOld").value, password: $("#authPass").value});
+  });
 }
 async function invite(token){
   let name;
   try { name = (await api("invite-info", {token})).name; }
   catch (e){ signIn(); $("#authError").textContent = AUTH_ERRORS[e.message] || "The server did not answer. Open the link again."; return; }
-  authView("Welcome, " + name, "Choose your password. You sign in with the name “" + name + "”. اختار كلمة سر لحسابك", true, () => {
-    if ($("#authPass").value !== $("#authAgain").value) throw Object.assign(new Error("again"), {shown: "The two passwords are different. كلمتين السر مش زي بعض"});
+  authView("Welcome, " + name, "Choose your password. You sign in with the name “" + name + "”. اختار كلمة سر لحسابك", "new", () => {
+    samePasswords();
     return api("accept", {token, password: $("#authPass").value});
   });
   $("#authName").value = name;
@@ -135,10 +150,12 @@ function openLive(){
   S.rev = 0; S.orders.clear(); S.notes.clear(); S.pending.clear(); rows.clear(); $("#rows").replaceChildren();
   const saved = load(pendingKey()) || {};
   for (const c in saved) S.pending.set(c, Object.assign(saved[c], {sending: false, clash: null, error: ""}));
-  $("#who").replaceChildren(el("span", {dir: "auto"}, S.user.name),
-    S.user.role === "admin" && el("button", {class: "link", onclick: openTeam}, "Team"),
-    el("button", {class: "link", onclick: openImport}, "Import old feedback"),
-    el("button", {class: "link", onclick: signOut}, "Sign out"));
+  const item = (text, a, fn) => el("button", {onclick: () => { menu.open = false; fn(); }}, text + " ", ar(a)), admin = S.user.role === "admin";
+  const menu = el("details", {class: "menu"}, el("summary", {dir: "auto"}, S.user.name), el("div", {},
+    ...(admin ? [item("Team", "المستخدمين", openTeam), item("Settings", "الإعدادات", openSettings)] : []),
+    item("Change my password", "غيّر كلمة السر", openPassword), item("Import old feedback", "استورد الفيدباك القديم", openImport), themeItem(() => menu.open = false), item("Sign out", "خروج", signOut)));
+  document.addEventListener("click", e => { if (!menu.contains(e.target)) menu.open = false; });
+  $("#who").replaceChildren(el("button", {class: "bell", id: "bell", onclick: openAlerts}), menu);
   $("#saveNote").replaceChildren("What you type is kept as a draft and the whole team sees it. Press Save when the follow-up is finished. ",
     ar("اللي بتكتبه بيتحفظ مسودة لوحده وكل الفريق بيشوفه، ودوس Save لما تخلّص المتابعة."));
   buildControls();
@@ -154,12 +171,16 @@ async function poll(){
   try {
     const d = await api("state&since=" + S.rev);
     S.online = true; S.sync = d.sync;
+    const rulesMoved = d.rules && (d.rules.stalled !== CONFIG.stalledDays || d.rules.shipped !== CONFIG.stalledDaysByStatus.shipped);
+    if (rulesMoved){ CONFIG.stalledDays = d.rules.stalled; CONFIG.stalledDaysByStatus.shipped = d.rules.shipped; }
     if (d.full){ S.orders.clear(); S.notes.clear(); }
     for (const r of d.orders){ const o = Core.fromApi(d.fields, r); S.orders.set(o.code, o); }
     for (const n of d.notes) takeNote(n);
     S.rev = d.rev;
-    if (d.full || d.orders.length || d.notes.length) refresh();
+    if (d.full || d.orders.length || d.notes.length || rulesMoved) refresh();
+    announce();
   } catch (e){
+    if (e.status === 403 && e.message === "change_password"){ polling = false; return newPassword(); }
     if (e.status === 401){ polling = false; S.user = null; return signIn(); }
     S.online = false;
   }
@@ -261,10 +282,10 @@ function settle(code, mine){ // two people wrote on the same order
 }
 
 /* ---------- controls ---------- */
-const TABS = [["follow", "Follow-up", "المتابعة"], ["returns", "Returns & cancellations", "المرتجعات"], ["all", "All orders", "كل الأوردرات"], ["insights", "Numbers", "الأرقام"]];
+const TABS = [["follow", "Follow-up", "المتابعة"], ["returns", "Returns & cancellations", "المرتجعات"], ["all", "All orders", "كل الأوردرات"], ["insights", "Numbers", "الأرقام"], ["activity", "Activity", "سجل التعديلات"]];
 const VIEW_CHIPS = [["all", "All", "الكل"], ["todo", "Not followed up", "محتاج متابعة"], ["stalled", "Stalled", "واقف"], ["due", "Due today", "ميعاده جه"], ["draft", "Drafts", "مسودات"]];
 function buildControls(){
-  $("#tabs").replaceChildren(...TABS.map(([k, t, a]) => el("button", {class: "tab", role: "tab", "data-tab": k, onclick: () => { S.f.tab = k; S.f.view = "all"; S.f.status = ""; S.limit = PAGE; refresh(); }}, t + " ", ar(a))));
+  $("#tabs").replaceChildren(...TABS.filter(([k]) => k !== "activity" || (S.live && S.user.role === "admin")).map(([k, t, a]) => el("button", {class: "tab", role: "tab", "data-tab": k, onclick: () => { S.f.tab = k; S.f.view = "all"; S.f.status = ""; S.limit = PAGE; refresh(); }}, t + " ", ar(a))));
   $("#views").replaceChildren(...VIEW_CHIPS.map(([k, t, a]) => el("button", {class: "chip", "data-view": k, onclick: () => { S.f.view = k; S.limit = PAGE; refresh(); }}, t + " ", ar(a), el("b", {}))));
 }
 for (const [id, key] of [["#fStatus", "status"], ["#fAction", "action"], ["#fGov", "gov"], ["#fCourier", "courier"], ["#fFrom", "from"], ["#fTo", "to"]])
@@ -301,9 +322,11 @@ function refresh(code){
   if ($("#app").hidden) return;
   const now = new Date(), all = [...S.orders.values()];
   renderCards(all, now);
-  const insights = S.f.tab === "insights";
+  const insights = S.f.tab === "insights", activity = S.f.tab === "activity", list = !insights && !activity;
   document.querySelectorAll("#tabs .tab").forEach(b => b.setAttribute("aria-selected", b.dataset.tab === S.f.tab));
-  $("#listPane").hidden = insights; $("#insights").hidden = !insights; $("#tools").hidden = insights;
+  $("#listPane").hidden = $("#tools").hidden = !list; $("#insights").hidden = !insights; $("#activity").hidden = !activity;
+  if (activity) return openActivity();
+  S.activityOpen = false;
   if (insights) return renderInsights(all, now);
 
   const tab = Core.select(all, noteOf, {tab: S.f.tab}, now);
@@ -329,7 +352,7 @@ function refresh(code){
   });
   const order = {follow: "stalled first, then the longest waiting", returns: "newest first", all: "newest orders first"}[S.f.tab];
   $("#tableSub").textContent = S.orders.size ? num(shownList.length) + (shownList.length === 1 ? " order · " : " orders · ") + order +
-    (S.f.tab === "follow" ? ". Stalled means more than " + CONFIG.stalledDays + " days in the same status (" + CONFIG.stalledDaysByStatus.shipped + " when shipped)." : "") : "";
+    (S.f.tab === "follow" ? ". Stalled means more than " + CONFIG.stalledDays + (CONFIG.stalledDays === 1 ? " day" : " days") + " in the same status (" + CONFIG.stalledDaysByStatus.shipped + " when shipped)." : "") : "";
   $("#list").hidden = !page.length;
   $("#empty").hidden = !!page.length;
   if (!page.length) $("#empty").replaceChildren(S.orders.size ? "No orders match. " : S.live ? "No orders yet. " : "Upload the orders file to start. ",
@@ -359,7 +382,9 @@ function makeRow(code){
     const s = JSON.stringify([o.name, o.phone, o.phone2, o.gov, o.city, o.items, o.more, o.total, o.statusText, o.courier, o.ticket, o.created, d]);
     if (s !== sig){
       sig = s;
-      c.order.replaceChildren(el("button", {class: "code", onclick: () => openOrder(code)}, code.startsWith("~") ? "Details" : code), el("div", {class: "sub"}, fmtDay(o.createdDate)));
+      const url = Core.vendoorLink(code);
+      c.order.replaceChildren(url ? el("a", {class: "code", href: url, target: "_blank", rel: "noopener noreferrer", title: "Open this order on Vendoor"}, code, el("span", {class: "on-vendoor"}, "فيندور ↗")) : el("span", {class: "code plain"}, code.startsWith("~") ? "" : code),
+        el("div", {class: "sub"}, fmtDay(o.createdDate)), el("button", {class: "link", onclick: () => openOrder(code)}, "Details"));
       const phones = [...new Set([o.phone, o.phone2])].filter(p => Core.phoneDigits(p).length >= 7), wa = Core.whatsapp(o.phone);
       c.customer.replaceChildren(el("div", {class: "name", dir: "auto"}, o.name || "–"),
         el("div", {class: "contact"}, phones.map(p => el("a", {href: "tel:" + Core.phoneDigits(p)}, p)), wa && el("a", {href: wa, target: "_blank", rel: "noopener noreferrer"}, "WhatsApp")),
@@ -445,7 +470,7 @@ function renderInsights(all, now){
 const dialog = $("#dialog");
 $("#dialogClose").addEventListener("click", () => dialog.close());
 dialog.addEventListener("click", e => { if (e.target === dialog) dialog.close(); });
-function openDialog(title, ...body){ $("#dialogTitle").textContent = title; $("#dialogBody").replaceChildren(...body); if (!dialog.open) dialog.showModal(); }
+function openDialog(title, ...body){ $("#dialogTitle").textContent = title; $("#dialogBody").replaceChildren(...body.filter(Boolean)); if (!dialog.open) dialog.showModal(); }
 
 async function openOrder(code){
   const o = S.orders.get(code); if (!o) return;
@@ -456,39 +481,171 @@ async function openOrder(code){
   (o.extra || []).forEach(([k, v]) => fact(k, v));
   const items = el("section", {}, el("h3", {}, "Products"), el("table", {class: "stats"}, el("tbody", {}, o.items.map(i => el("tr", {}, el("td", {dir: "auto"}, i.name, el("div", {class: "sub"}, parts(i.color, i.size))), el("td", {}, "× " + i.qty), el("td", {}, i.price ? num(i.price) + " EGP" : ""))))));
   const more = el("div", {}, S.live ? "Loading the history…" : "");
-  openDialog(code.startsWith("~") ? o.name || "Order" : "Order " + code, facts, items, more);
+  const url = Core.vendoorLink(code);
+  openDialog(code.startsWith("~") ? o.name || "Order" : "Order " + code, url && el("div", {}, el("a", {class: "btn", href: url, target: "_blank", rel: "noopener noreferrer"}, "Open on Vendoor  فيندور ↗")), facts, items, more);
   if (!S.live) return;
   try {
     const d = await api("order&code=" + encodeURIComponent(code));
     fact("Address", d.address);
     const line = (at, ...x) => el("li", {}, el("time", {}, at), el("div", {dir: "auto"}, ...x));
     more.replaceChildren(
-      ...(d.notes.length ? [el("section", {}, el("h3", {}, "Follow-up history ", ar("متابعات الفريق")), el("ul", {class: "log"}, d.notes.map(n => line(fmtTime(new Date(n.at * 1000)), [n.action, n.feedback, n.due && "again on " + n.due].filter(Boolean).join(" · "), el("div", {class: "sub"}, n.by_name + (n.kind === "draft" ? ", draft that was replaced" : ""))))))] : []),
+      ...(d.activity.length ? [el("section", {}, el("h3", {}, "Who changed what ", ar("مين عدّل إيه")), el("ul", {class: "log"}, d.activity.map(x => line(fmtTime(new Date(x.at * 1000)), el("b", {}, el("bdi", {}, x.by_name)), " " + (KINDS[x.kind] || x.kind), ...changes(x)))))] : []),
       el("section", {}, el("h3", {}, "On Vendoor ", ar("سجل فيندور")), d.events.length ? el("ul", {class: "log"}, d.events.map(e => line(fmtTime(Core.parseDate(e.at)), e.text))) : el("p", {class: "hint"}, "Nothing recorded yet.")));
     more.style.display = "grid"; more.style.gap = "20px";
   } catch (e){ more.textContent = "Could not load the history. Close this and open it again."; }
 }
 
-async function openTeam(){
-  const list = el("ul", {class: "log"}), name = el("input", {maxLength: 60, dir: "auto"}), role = el("select", {}, el("option", {value: "member"}, "Team member"), el("option", {value: "admin"}, "Admin, can manage the team"));
-  const link = el("div", {}), error = el("p", {class: "error"});
+const TEAM_ERRORS = {name_taken: "This username is taken. الاسم ده موجود", name_length: "The username needs 2 characters or more.", password_length: AUTH_ERRORS.password_length, not_yourself: "You cannot do this to your own account.", admin_only: "Only admins can do this."};
+const problem = e => TEAM_ERRORS[e.message] || AUTH_ERRORS[e.message] || "That did not work. Try again.";
+const field = (label, a, input) => el("label", {class: "field"}, el("span", {}, label + " ", ar(a)), input);
+function openTeam(){
+  const list = el("ul", {class: "log people"}), error = el("p", {class: "error", role: "alert"}), done = el("p", {class: "hint"});
+  const name = el("input", {maxLength: 40, dir: "auto", autocomplete: "off"}), pass = el("input", {maxLength: 72, autocomplete: "off", spellcheck: false}), role = el("select", {}, el("option", {value: "member"}, "Team member"), el("option", {value: "admin"}, "Admin")), change = el("input", {type: "checkbox", checked: true});
+  const run = async (fn, ok) => { error.textContent = done.textContent = ""; try { await fn(); if (ok) done.textContent = ok; await reload(); } catch (e){ error.textContent = problem(e); } };
   async function reload(){
     const t = await api("team");
-    list.replaceChildren(...t.users.map(u => el("li", {}, el("span", {dir: "auto"}, u.name), el("div", {class: "inline"}, el("span", {class: "sub"}, (u.role === "admin" ? "Admin" : "Team member") + (!u.active ? ", switched off" : u.seen ? ", last here " + ago(u.seen) : "")),
-      u.name !== S.user.name && el("button", {class: "link", onclick: () => run(() => api("member", {id: u.id, active: !u.active}))}, u.active ? "Switch off" : "Switch on"),
-      u.name !== S.user.name && u.active && el("button", {class: "link", onclick: () => makeLink(u.name, u.role)}, "New password link")))),
-      ...t.invites.map(i => el("li", {}, el("span", {dir: "auto"}, i.name), el("span", {class: "sub"}, "Invited, has not opened the link yet"))));
+    list.replaceChildren(...t.users.map(u => {
+      const self = u.name === S.user.name, box = el("div", {class: "inline"});
+      const buttons = () => box.replaceChildren(el("span", {class: "sub"}, [u.role === "admin" ? "Admin" : "Team member", !u.active ? "switched off" : u.seen ? "last here " + ago(u.seen) : "has not signed in yet"].join(", ")), ...(self ? [] : [
+        el("button", {class: "link", onclick: () => run(() => api("user-edit", {id: u.id, active: !u.active}))}, u.active ? "Switch off" : "Switch on"),
+        el("button", {class: "link", onclick: () => run(() => api("user-edit", {id: u.id, role: u.role === "admin" ? "member" : "admin"}))}, u.role === "admin" ? "Make team member" : "Make admin"),
+        el("button", {class: "link", onclick: () => { const p = el("input", {maxLength: 72, autocomplete: "off", "aria-label": "New password for " + u.name}); box.replaceChildren(p, el("button", {class: "btn primary", onclick: () => run(() => api("user-edit", {id: u.id, password: p.value}), "New password set. " + u.name + " picks their own at the next sign-in.")}, "Set"), el("button", {class: "btn", onclick: buttons}, "Cancel")); p.focus(); }}, "New password")]));
+      buttons();
+      return el("li", {}, el("b", {dir: "auto"}, u.name), box);
+    }));
   }
-  const run = async fn => { error.textContent = ""; try { await fn(); await reload(); } catch (e){ error.textContent = "That did not work. Try again."; } };
-  const makeLink = (n, r) => run(async () => {
-    const {token} = await api("invite", {name: n, role: r}), url = location.origin + location.pathname + "#invite=" + token;
-    const box = el("input", {readOnly: true, value: url, "aria-label": "Link"});
-    link.replaceChildren(el("p", {class: "hint", dir: "auto"}, "Send this link to " + n + " only. It works once, for 7 days, and they pick their own password."), el("div", {class: "copybox"}, box, el("button", {class: "btn primary", onclick: () => copy(url, "Link copied")}, "Copy link")));
-  });
-  const form = el("form", {class: "inline", onsubmit: e => { e.preventDefault(); if (name.value.trim()) makeLink(name.value.trim(), role.value).then(() => name.value = ""); }},
-    el("label", {class: "field"}, "Name", name), el("label", {class: "field"}, "Role", role), el("button", {class: "btn primary"}, "Create link"));
-  openDialog("Team", el("section", {}, el("h3", {}, "Add someone ", ar("ضيف حد للفريق")), form, error, link), el("section", {}, el("h3", {}, "Who can sign in"), list));
+  const form = el("form", {class: "grid2", onsubmit: e => { e.preventDefault(); const n = name.value.trim(); run(async () => { await api("user-add", {name: n, password: pass.value, role: role.value, must_change: change.checked}); name.value = pass.value = ""; }, n + " can sign in now. Send them the username and the password."); }},
+    field("Username", "اسم المستخدم", name), field("Password, 8 characters or more", "كلمة السر", pass), field("Role", "الصلاحية", role), el("button", {class: "btn primary"}, "Add user"),
+    el("label", {class: "check wide"}, change, el("span", {}, "They must pick their own password at the first sign-in, so what is saved under their name is really theirs. ", ar("يغيّر كلمة السر أول ما يدخل"))));
+  openDialog("Team", el("section", {}, el("h3", {}, "Add a user ", ar("ضيف مستخدم")), form, error, done), el("section", {}, el("h3", {}, "Who can sign in ", ar("المستخدمين")), list));
   run(async () => {});
+}
+
+function openPassword(){
+  const old = el("input", {type: "password", autocomplete: "current-password"}), a = el("input", {type: "password", autocomplete: "new-password", maxLength: 72}), b = el("input", {type: "password", autocomplete: "new-password", maxLength: 72}), error = el("p", {class: "error", role: "alert"});
+  openDialog("Change my password", el("form", {class: "narrow", onsubmit: async e => {
+    e.preventDefault(); error.textContent = "";
+    if (a.value !== b.value) return error.textContent = "The two passwords are different. كلمتين السر مش زي بعض";
+    try { await api("password", {old: old.value, password: a.value}); dialog.close(); flash("Password changed. Other devices were signed out."); } catch (x){ error.textContent = problem(x); }
+  }}, field("Password now", "الحالية", old), field("New password", "الجديدة", a), field("New password again", "الجديدة تاني", b), error, el("button", {class: "btn primary"}, "Change password")));
+}
+
+/* ---------- who changed what ---------- */
+const KINDS = {draft: "wrote a draft", done: "finished a follow-up", cleared: "cleared the note", import: "imported a note", "user-add": "added a user", "user-off": "switched off", "user-on": "switched on", "user-role": "changed the role of", "user-password": "set a new password for",
+  password: "changed their own password", settings: "changed the settings", "telegram-on": "connected Telegram", "telegram-off": "disconnected Telegram", report: "sent the report to Telegram"};
+/** The before and after of one line, only the parts that changed. */
+function changes(x){
+  if (!x.code) return x.kind === "user-role" ? [" ", el("bdi", {}, x.was), " to " + x.now] : x.now ? [" ", el("bdi", {}, x.now)] : [];
+  const read = t => { try { return JSON.parse(t) || {}; } catch (e){ return {}; } }, was = read(x.was), now = read(x.now);
+  return [["action", "Action"], ["feedback", "Feedback"], ["due", "Again on"]].filter(([k]) => (was[k] || "") !== (now[k] || "")).map(([k, t]) => el("div", {class: "change"}, el("span", {class: "sub"}, t + ": "),
+    was[k] && el("del", {}, el("bdi", {}, was[k])), was[k] && now[k] ? " → " : "", now[k] ? el("bdi", {}, now[k]) : was[k] ? " (removed)" : ""));
+}
+const act = {days: 1, user: "", code: ""};
+async function openActivity(force){
+  if (S.activityOpen && !force) return;
+  S.activityOpen = true;
+  const box = $("#activity"), now = new Date(), from = Core.dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - act.days + 1));
+  if (!box.children.length) box.append(el("p", {class: "hint"}, "Loading…"));
+  let d;
+  try { d = await api("activity&from=" + from + "&to=" + Core.dayKey(now) + "&user=" + encodeURIComponent(act.user)); }
+  catch (e){ S.activityOpen = false; return box.replaceChildren(el("p", {class: "hint"}, "Could not load the activity. "), el("button", {class: "btn", onclick: () => openActivity(true)}, "Try again")); }
+  const again = o => { Object.assign(act, o); openActivity(true); };
+  const lines = d.list.map(x => el("li", {}, el("time", {}, fmtTime(new Date(x.at * 1000))), el("div", {}, el("b", {}, el("bdi", {}, x.by_name)), " " + (KINDS[x.kind] || x.kind), x.code && " on ", x.code && (S.orders.has(x.code) ? el("button", {class: "link", onclick: () => openOrder(x.code)}, x.code) : x.code), ...changes(x))));
+  box.replaceChildren(
+    el("div", {class: "period"}, [[1, "Today"], [7, "Last 7 days"], [30, "Last 30 days"]].map(([n, t]) => el("button", {class: "chip", "aria-pressed": String(act.days === n), onclick: () => again({days: n})}, t)), el("button", {class: "btn", onclick: () => openActivity(true)}, "Refresh")),
+    d.people.length ? el("table", {class: "stats"}, el("thead", {}, el("tr", {}, ["Person", "Follow-ups finished", "Orders worked on", "Last change"].map(t => el("th", {scope: "col"}, t)))),
+      el("tbody", {}, d.people.map(p => el("tr", {}, el("td", {}, el("button", {class: "link", dir: "auto", onclick: () => again({user: act.user === p.by_name ? "" : p.by_name})}, p.by_name)), el("td", {}, num(p.done)), el("td", {}, num(p.orders)), el("td", {}, ago(p.last))))))  : "",
+    act.user ? el("p", {class: "table-sub"}, "Showing ", el("bdi", {}, act.user), " only. ", el("button", {class: "link", onclick: () => again({user: ""})}, "Show everyone")) : "",
+    lines.length ? el("ul", {class: "log wide-log"}, lines) : el("div", {class: "empty"}, "Nothing was changed in these days. ", ar("مفيش تعديلات في الفترة دي")),
+    lines.length === 500 ? el("p", {class: "hint"}, "Only the latest 500 lines are shown.") : "");
+}
+
+/* ---------- alerts on the page ---------- */
+function alerts(now){
+  const open = [...S.orders.values()], of = f => Core.select(open, noteOf, f, now);
+  const due = open.filter(o => Core.isDue(noteOf(o.code), now)), late = of({tab: "follow", view: "stalled"}).filter(o => Core.needsFollowUp(o, noteOf(o.code)));
+  return {due, late, all: new Set([...due, ...late].map(o => o.code))};
+}
+let known = null;
+function announce(){ // the bell, the tab's title, and a notification on this device when it was allowed
+  const a = alerts(new Date()), n = a.all.size, bell = $("#bell");
+  if (bell){ bell.replaceChildren("Alerts ", ar("تنبيهات"), el("b", {class: n ? "on" : ""}, num(n))); }
+  document.title = (n ? "(" + n + ") " : "") + "MENNOVA Operation Follow-up Dashboard";
+  const fresh = known ? [...a.all].filter(c => !known.has(c)) : [];
+  known = a.all;
+  if (fresh.length && load("mennova-notify") && window.Notification && Notification.permission === "granted")
+    try { new Notification("MENNOVA: " + fresh.length + (fresh.length === 1 ? " order needs" : " orders need") + " a follow-up", {body: fresh.slice(0, 6).join(", "), tag: "mennova"}).onclick = () => { window.focus(); openAlerts(); }; } catch (e){}
+}
+function openAlerts(){
+  const now = new Date(), a = alerts(now), list = (title, arabic, l) => el("section", {}, el("h3", {}, title + " (" + num(l.length) + ") ", ar(arabic)), l.length ? el("ul", {class: "log"}, l.slice(0, 50).map(o => el("li", {}, el("button", {class: "link", onclick: () => openOrder(o.code)}, o.code), el("div", {}, STATUS[o.status].label + ", " + Core.daysIn(o, now) + " days", el("div", {class: "sub", dir: "auto"}, o.name))))) : el("p", {class: "hint"}, "Nothing right now."), l.length > 50 && el("p", {class: "hint"}, "and " + num(l.length - 50) + " more in the list"));
+  const can = "Notification" in window, on = can && Notification.permission === "granted" && load("mennova-notify");
+  const toggle = can ? el("button", {class: "btn", onclick: async () => {
+    if (on) store("mennova-notify", null); else if (await Notification.requestPermission() === "granted") store("mennova-notify", "1"); else return flash("The browser blocked notifications for this site");
+    openAlerts();
+  }}, on ? "Stop notifications on this device" : "Notify me on this device") : null;
+  openDialog("Alerts", list("Follow up today", "ميعاد متابعتها جه", a.due), list("Stalled and not followed up", "واقفة ومحتاجة متابعة", a.late), toggle && el("div", {}, toggle, el("p", {class: "hint"}, "Works while this page is open. For alerts at any time, an admin can connect Telegram in Settings.")));
+}
+
+/* ---------- settings: Telegram, alerts, rules ---------- */
+const SET_ERRORS = {bad_token: "Telegram does not know this token. Copy it again from @BotFather. التوكن غلط", bot_in_use: "Another app already uses this bot (for example n8n). Make a new bot for the dashboard. البوت ده مستخدم في حاجة تانية، اعمل بوت جديد", telegram_down: "Telegram did not answer. Try again in a minute.",
+  bad_days: "Days must be from 1 to 60.", bad_time: "Check the times.", bad_hours: "“From” must be earlier than “to”.", report_outside_hours: "A report time is outside the sending hours. ميعاد الريبورت بره ساعات الإرسال", too_many_tries: "Too many reports in a short time. Wait 15 minutes."};
+const setProblem = e => e.message === "telegram_refused" ? "Telegram refused the message: " + e.data.detail : SET_ERRORS[e.message] || "That did not work. Try again.";
+let waitChat = null;
+dialog.addEventListener("close", () => clearTimeout(waitChat));
+async function openSettings(){
+  openDialog("Settings", el("p", {class: "hint"}, "Loading…"));
+  let s; try { s = await api("settings"); } catch (e){ return openDialog("Settings", el("p", {class: "error"}, "Could not load the settings. Close this and open it again.")); }
+  const tg = el("section", {}), rules = settingsForm(s);
+  const paint = s => {
+    clearTimeout(waitChat);
+    const error = el("p", {class: "error", role: "alert"}, s.error ? SET_ERRORS[s.error] || "Telegram says: " + s.error : "");
+    const run = async (fn, ok) => { error.textContent = ""; try { const r = await fn(); if (r && "bot" in r) paint(r); if (ok) flash(ok); } catch (e){ error.textContent = setProblem(e); } };
+    const off = el("button", {class: "btn", onclick: () => confirm("Stop sending alerts and reports to Telegram?") && run(() => api("tg-off", {}))}, "Disconnect");
+    const head = el("h3", {}, "Telegram ", ar("تليجرام"));
+    if (!s.bot){
+      const token = el("input", {autocomplete: "off", spellcheck: false, placeholder: "123456789:AA…", "aria-label": "Bot token"});
+      tg.replaceChildren(head, el("ol", {class: "steps"},
+        el("li", {}, "Open ", el("a", {href: "https://t.me/BotFather", target: "_blank", rel: "noopener noreferrer"}, "@BotFather"), ", send ", el("code", {}, "/newbot"), " and give it a name. ", ar("اعمل بوت جديد من BotFather")),
+        el("li", {}, "Copy the token it gives you and paste it here. ", ar("انسخ التوكن والصقه هنا"), el("form", {class: "copybox", onsubmit: e => { e.preventDefault(); run(() => api("tg-connect", {token: token.value.trim()})); }}, token, el("button", {class: "btn primary"}, "Connect")))), error);
+    } else if (s.code){
+      const link = k => "https://t.me/" + s.bot + "?" + k + "=" + s.code;
+      tg.replaceChildren(head, el("p", {}, "The bot @" + s.bot + " is ready. Choose where the messages go: ", ar("اختار الرسايل توصل فين")), el("div", {class: "inline"}, el("a", {class: "btn primary", href: link("startgroup"), target: "_blank", rel: "noopener noreferrer"}, "A group  جروب"), el("a", {class: "btn", href: link("start"), target: "_blank", rel: "noopener noreferrer"}, "A private chat  شات خاص"), off),
+        el("p", {class: "hint"}, "Waiting for you to pick a group or press Start in Telegram. This page notices by itself. If nothing happens, send this in the group: ", el("code", {}, "/start@" + s.bot + " " + s.code)), error);
+      waitChat = setTimeout(async () => { if (!dialog.open || !tg.isConnected) return; try { const n = await api("settings"); paint(n); if (n.chat) flash("Telegram is connected"); } catch (e){ paint(s); } }, 3000);
+    } else if (!s.chat) tg.replaceChildren(head, el("p", {}, "The bot @" + s.bot + " is not in a chat yet."), el("div", {class: "inline"}, el("button", {class: "btn primary", onclick: () => run(() => api("tg-code", {}))}, "Choose a chat"), off), error);
+    else tg.replaceChildren(head, el("p", {}, "Connected to ", el("b", {}, el("bdi", {}, s.chat)), " through @" + s.bot + "."), el("div", {class: "inline"}, el("button", {class: "btn primary", onclick: () => run(() => api("tg-report", {}), "Report sent")}, "Send the report now"), el("button", {class: "btn", onclick: () => run(() => api("tg-code", {}))}, "Use another chat"), off),
+      el("p", {class: "hint"}, "Messages hold order codes, statuses and totals, never a customer's name, phone or address."), error);
+  };
+  paint(s);
+  openDialog("Settings", tg, rules);
+}
+function settingsForm(s){
+  const number = v => el("input", {type: "number", min: 1, max: 60, value: v}), check = v => el("input", {type: "checkbox", checked: v}), time = v => el("input", {type: "time", value: v});
+  const a = number(s.stalled), b = number(s.stalled_shipped), late = check(s.alert_stalled), due = check(s.alert_due), from = time(s.day_from), to = time(s.day_to), times = el("div", {class: "inline"}), error = el("p", {class: "error", role: "alert"});
+  const addTime = v => { const t = time(v), w = el("span", {class: "timebox"}, t, el("button", {type: "button", class: "link", "aria-label": "Remove this time", onclick: () => w.remove()}, "Remove")); times.append(w); };
+  s.reports.forEach(addTime);
+  return el("form", {class: "settings", onsubmit: async e => {
+    e.preventDefault(); error.textContent = "";
+    try {
+      await api("settings", {stalled: a.valueAsNumber, stalled_shipped: b.valueAsNumber, alert_stalled: late.checked, alert_due: due.checked, day_from: from.value, day_to: to.value, reports: [...times.querySelectorAll("input")].map(x => x.value).filter(Boolean)});
+      flash("Settings saved"); poll();
+    } catch (x){ error.textContent = setProblem(x); }
+  }},
+    el("section", {}, el("h3", {}, "Telegram messages ", ar("الرسايل")), el("label", {class: "check"}, late, el("span", {}, "An order becomes stalled and nobody followed it up ", ar("أوردر وقف ومحدش تابعه"))), el("label", {class: "check"}, due, el("span", {}, "Every morning, the orders to follow up that day ", ar("متابعات النهاردة، كل يوم الصبح"))),
+      el("p", {class: "label"}, "Report times ", ar("مواعيد الريبورت")), times, el("button", {type: "button", class: "link", onclick: () => times.children.length < 6 ? addTime("12:00") : flash("Six reports a day at most")}, "Add a time"),
+      el("p", {class: "label"}, "Send only between ", ar("ساعات الإرسال، بتوقيت القاهرة")), el("div", {class: "inline"}, field("From", "من", from), field("To", "لحد", to))),
+    el("section", {}, el("h3", {}, "When an order is stalled ", ar("الأوردر يتحسب واقف بعد كام يوم")), el("div", {class: "inline"}, field("Days in one status", "أيام في نفس الحالة", a), field("Days when shipped", "أيام وهو مشحون", b))),
+    error, el("button", {class: "btn primary"}, "Save settings"));
+}
+
+/* ---------- light and dark ---------- */
+const THEME = "mennova-theme";
+document.documentElement.dataset.theme = localStorageTheme();
+function localStorageTheme(){ try { return localStorage.getItem(THEME) === "dark" ? "dark" : "light"; } catch (e){ return "light"; } }
+function themeItem(close){
+  const b = el("button", {onclick: () => { const t = document.documentElement.dataset.theme === "dark" ? "light" : "dark"; document.documentElement.dataset.theme = t; store(THEME, t); name(); close(); }});
+  const name = () => b.replaceChildren(document.documentElement.dataset.theme === "dark" ? "Light colours " : "Dark colours ", ar(document.documentElement.dataset.theme === "dark" ? "الوضع الفاتح" : "الوضع الليلي"));
+  name(); return b;
 }
 
 function openImport(){
@@ -507,14 +664,22 @@ function openImport(){
 }
 
 /* ---------- copy, export ---------- */
+/** Plain codes for a chat, and the same codes as Vendoor links where links are kept (Google Sheets, Docs, Excel). */
+async function copyCodes(codes){
+  const box = el("table", {}, codes.map(c => el("tr", {}, el("td", {}, Core.vendoorLink(c) ? el("a", {href: Core.vendoorLink(c)}, c) : c))));
+  try {
+    await navigator.clipboard.write([new ClipboardItem({"text/plain": new Blob([codes.join("\n")], {type: "text/plain"}), "text/html": new Blob([box.outerHTML], {type: "text/html"})})]);
+    flash(num(codes.length) + (codes.length === 1 ? " code copied" : " codes copied"));
+  } catch (e){ copy(codes.join("\n"), num(codes.length) + " codes copied"); }
+}
 $("#copyBtn").addEventListener("click", () => {
   const codes = shownList.map(o => o.code).filter(c => !c.startsWith("~"));
-  codes.length ? copy(codes.join("\n"), num(codes.length) + " codes copied") : flash("No order codes to copy");
+  codes.length ? copyCodes(codes) : flash("No order codes to copy");
 });
 $("#exportBtn").addEventListener("click", () => {
   if (!shownList.length) return flash("Nothing to export");
-  const now = new Date(), head = ["Order Code", "Date", "Customer", "Phone", "Phone 2", "Governorate", "City", "Products", "Total", "Status", "Days in status", "Courier", "Vendoor comment", "Action", "Feedback", "Follow up on", "Note state", "By", "Updated at"];
-  const lines = shownList.map(o => { const n = noteOf(o.code) || {}; return [o.code.startsWith("~") ? "" : o.code, o.createdDate ? Core.dayKey(o.createdDate) : "", o.name, o.phone, o.phone2, o.gov, o.city,
+  const now = new Date(), head = ["Order Code", "Vendoor link", "Date", "Customer", "Phone", "Phone 2", "Governorate", "City", "Products", "Total", "Status", "Days in status", "Courier", "Vendoor comment", "Action", "Feedback", "Follow up on", "Note state", "By", "Updated at"];
+  const lines = shownList.map(o => { const n = noteOf(o.code) || {}; return [o.code.startsWith("~") ? "" : o.code, Core.vendoorLink(o.code), o.createdDate ? Core.dayKey(o.createdDate) : "", o.name, o.phone, o.phone2, o.gov, o.city,
     o.items.map(i => i.qty + " × " + [i.name, i.color, i.size].filter(Boolean).join(" ")).join(" | "), o.total, o.status === "other" ? o.statusText : STATUS[o.status].label, Core.daysIn(o, now), o.courier, o.ticket, n.action, n.feedback, n.due, n.state, n.by_name, n.at ? fmtTime(new Date(n.at * 1000)) : ""].map(Core.csvCell).join(","); });
   download("mennova-" + S.f.tab + "-" + Core.dayKey(now) + ".csv", [head.map(Core.csvCell).join(","), ...lines]);
   flash(num(lines.length) + (lines.length === 1 ? " order exported" : " orders exported"));
