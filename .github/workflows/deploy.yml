@@ -1,0 +1,35 @@
+# Publishes main to https://mennova.whynet.shop right after every push.
+# It only tells the server "check GitHub now"; the server pulls the files itself,
+# so there are no passwords or secrets here. It then waits until this commit is live.
+name: Deploy to cPanel
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: deploy
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Tell the server and wait until this commit is live
+        run: |
+          for i in $(seq 1 15); do
+            reply=$(curl -sS --max-time 70 -X POST https://mennova.whynet.shop/deploy-hook.php || true)
+            echo "try $i: $reply"
+            if [ "$(jq -r '.live // empty' <<<"$reply" 2>/dev/null)" = "$GITHUB_SHA" ]; then
+              echo "Live: https://mennova.whynet.shop"
+              exit 0
+            fi
+            sleep 4
+          done
+          echo "::error::The server did not publish this commit. It checks again by itself every 5 minutes."
+          exit 1
