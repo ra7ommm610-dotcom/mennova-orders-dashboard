@@ -34,7 +34,7 @@ Opened anywhere without `api.php`, such as GitHub Pages or a local copy, the pag
 | `assets/core.js` | The rules: statuses, stalled days, sorting, filters, numbers, CSV. `CONFIG` at the top is the part that normally changes. |
 | `assets/app.js` | The screen, the live updates, the tickets and the drafts. |
 | `assets/app.css` | The styles; the palette is the `:root` variables. |
-| `assets/logo.webp`, `assets/icon.png` | The logo in the header and the icon of the browser tab. |
+| `assets/logo.png`, `assets/logo-dark.png`, `assets/icon.png` | The logo for light and dark colours, and the icon of the browser tab. |
 | `tests/core.test.js` | Checks the rules: `node tests/core.test.js`. |
 | `sample-orders.csv` | A small fake file to try the upload. No real customers. |
 
