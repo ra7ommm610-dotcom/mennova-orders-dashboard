@@ -8,6 +8,9 @@ const CONFIG = {
   stalledDays: 3,
   stalledDaysByStatus: {shipped: 5},
 
+  // Ready replies under the ticket box. Admins change them in Settings; these are for the CSV version.
+  quick: ["لا يرد", "الرقم مغلق", "مشغول", "تم إرسال رسالة واتساب", "هيستلم", "العميل لغى الأوردر"],
+
   // The Action dropdown. Edit freely; saved answers keep their text.
   actions: ["Called - confirmed", "No answer", "Phone off", "Postponed", "Wrong number",
     "Cancelled by customer", "Follow up later", "Sent to shipping", "Resolved"],
@@ -136,35 +139,34 @@ function isStalled(o, now){
   return d != null && d > (limit == null ? CONFIG.stalledDays : limit);
 }
 
-/* ---------- follow-up notes: {action, feedback, due, state: "draft"|"done"|"", order_status} ---------- */
-const hasNote = n => !!(n && n.state);
-/** Needs a (new) follow-up: nobody wrote anything, or the order moved to another status after it was done. */
-function needsFollowUp(o, n){ return !hasNote(n) || (n.state === "done" && !!n.order_status && statusOf(n.order_status) !== o.status); }
-function isDue(n, now){ return hasNote(n) && !!n.due && n.due <= dayKey(now); }
-
+/* ---------- follow-up: info = {last: the last ticket, draft, owner, text: everything written, for the search} ---------- */
+/** Nobody wrote a ticket, or the order moved to another status after the last one. */
+function needsFollowUp(o, info){ return !info.last || statusOf(info.last.order_status) !== o.status; }
 const VIEWS = {
   all: () => true,
-  todo: (o, n) => needsFollowUp(o, n),
-  stalled: (o, n, now) => isStalled(o, now),
-  due: (o, n, now) => isDue(n, now),
-  draft: (o, n) => !!n && n.state === "draft"
+  todo: (o, i) => needsFollowUp(o, i),
+  stalled: (o, i, f, now) => isStalled(o, now),
+  today: (o, i, f, now) => !!i.last && dayKey(new Date(i.last.at * 1000)) === dayKey(now),
+  mine: (o, i, f) => !!f.me && i.owner === f.me,
+  draft: (o, i) => i.draft
 };
 const inTab = {follow: o => group(o) === "open", returns: o => group(o) === "back", all: () => true};
 
 /** The orders of a tab after the filters, in the order they should be worked on. */
-function select(orders, noteOf, f, now){
+function select(orders, infoOf, f, now){
   const q = norm(f.search || ""), from = f.from || "", to = f.to || "";
   const list = [];
   for (const o of orders){
     if (!inTab[f.tab](o)) continue;
-    const n = noteOf(o.code);
-    if (!VIEWS[f.view || "all"](o, n, now)) continue;
+    const n = infoOf(o.code);
+    if (!VIEWS[f.view || "all"](o, n, f, now)) continue;
     if (f.status && o.status !== f.status) continue;
     if (f.gov && o.gov !== f.gov) continue;
     if (f.courier && o.courier !== f.courier) continue;
-    if (f.action && (n ? n.action : "") !== f.action) continue;
+    if (f.action && (n.last ? n.last.action : "") !== f.action) continue;
+    if (f.owner && n.owner !== (f.owner === "-" ? "" : f.owner)) continue;
     if (from || to){ const d = o.createdDate ? dayKey(o.createdDate) : ""; if (!d || (from && d < from) || (to && d > to)) continue; }
-    if (q && !o.search.includes(q) && !norm(n ? n.action + " " + n.feedback : "").includes(q)) continue;
+    if (q && !o.search.includes(q) && !norm(n.text).includes(q)) continue;
     list.push(o);
   }
   const at = o => o.statusDate ? o.statusDate.getTime() : 0, born = o => o.createdDate ? o.createdDate.getTime() : 0;
@@ -294,7 +296,7 @@ function ordersFromRows(rows){
   return [...byCode.values()].map(o => makeOrder(o));
 }
 
-const Core = {CONFIG, STATUS, VIEWS, norm, statusOf, parseDate, days, dayKey, makeOrder, fromApi, group, daysIn, isStalled, hasNote, needsFollowUp,
-  isDue, select, rates, breakdown, productName, whatsapp, vendoorLink, phoneDigits, parseCSV, decodeBuffer, csvCell, detectColumns, ordersFromRows};
+const Core = {CONFIG, STATUS, VIEWS, norm, statusOf, parseDate, days, dayKey, makeOrder, fromApi, group, daysIn, isStalled, needsFollowUp,
+  select, rates, breakdown, productName, whatsapp, vendoorLink, phoneDigits, parseCSV, decodeBuffer, csvCell, detectColumns, ordersFromRows};
 if (typeof module !== "undefined" && module.exports) module.exports = Core; else root.Core = Core;
 })(this);

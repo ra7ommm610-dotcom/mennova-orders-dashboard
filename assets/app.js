@@ -8,9 +8,14 @@ const $ = s => document.querySelector(s);
 
 const S = {
   live: false, user: null, rev: 0, sync: null, online: true,
-  orders: new Map(), notes: new Map(),
-  pending: new Map(),     // code -> what was typed here and is not on the server yet
-  f: {tab: "follow", view: "all", search: "", status: "", action: "", gov: "", courier: "", from: "", to: ""},
+  orders: new Map(),
+  tickets: new Map(),     // code -> its tickets, the oldest first
+  drafts: new Map(),      // code -> Map(person -> what they typed and did not send)
+  owners: new Map(),      // code -> who looks after it
+  typed: new Map(),       // code -> what was typed here and is not on the server yet
+  outbox: new Map(),      // uid -> a ticket on its way to the server
+  people: [], online: [], quick: CONFIG.quick,
+  f: {tab: "follow", view: "all", search: "", status: "", action: "", owner: "", gov: "", courier: "", from: "", to: ""},
   limit: PAGE, period: 90, fileName: ""
 };
 const rows = new Map();   // code -> row object, kept so a refresh never replaces a field someone is typing in
@@ -34,9 +39,9 @@ const num = n => Number(n || 0).toLocaleString("en-US");
 /** "Black · XL", each part in its own direction so Arabic and English do not mix. */
 const parts = (...x) => x.filter(Boolean).flatMap((t, i) => i ? [" · ", el("bdi", {}, t)] : [el("bdi", {}, t)]);
 const pct = x => x == null ? "–" : Math.round(x * 100) + "%";
-function flash(msg){
-  const e = $("#flash"); e.textContent = msg; e.classList.add("on");
-  clearTimeout(flash.t); flash.t = setTimeout(() => e.classList.remove("on"), 2200);
+function flash(msg, button, onclick){
+  const e = $("#flash"); e.replaceChildren(msg, ...(button ? [el("button", {onclick: () => { e.classList.remove("on"); onclick(); }}, button)] : [])); e.classList.add("on");
+  clearTimeout(flash.t); flash.t = setTimeout(() => e.classList.remove("on"), button ? 6000 : 2200);
 }
 const fmtDay = d => d ? d.toLocaleDateString("en-GB", {day: "numeric", month: "short"}) : "";
 const fmtTime = d => d ? d.toLocaleString("en-GB", {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"}) : "";
@@ -147,20 +152,22 @@ async function invite(token){
 let pollTimer = null, polling = false, tick = null;
 function openLive(){
   show("app");
-  S.rev = 0; S.orders.clear(); S.notes.clear(); S.pending.clear(); rows.clear(); $("#rows").replaceChildren();
-  const saved = load(pendingKey()) || {};
-  for (const c in saved) S.pending.set(c, Object.assign(saved[c], {sending: false, clash: null, error: ""}));
+  S.rev = 0; for (const m of [S.orders, S.tickets, S.drafts, S.owners, S.typed, S.outbox]) m.clear(); rows.clear(); $("#rows").replaceChildren();
+  S.f.me = S.user.name;
+  const saved = load(localKey()) || {};
+  for (const c in saved.typed || {}) S.typed.set(c, saved.typed[c]);
+  for (const t of saved.outbox || []) S.outbox.set(t.uid, Object.assign(t, {error: ""}));
   const item = (text, a, fn) => el("button", {onclick: () => { menu.open = false; fn(); }}, text + " ", ar(a)), admin = S.user.role === "admin";
   const menu = el("details", {class: "menu"}, el("summary", {dir: "auto"}, S.user.name), el("div", {},
     ...(admin ? [item("Team", "المستخدمين", openTeam), item("Settings", "الإعدادات", openSettings)] : []),
     item("Change my password", "غيّر كلمة السر", openPassword), item("Import old feedback", "استورد الفيدباك القديم", openImport), themeItem(() => menu.open = false), item("Sign out", "خروج", signOut)));
   document.addEventListener("click", e => { if (!menu.contains(e.target)) menu.open = false; });
   $("#who").replaceChildren(el("button", {class: "bell", id: "bell", onclick: openAlerts}), menu);
-  $("#saveNote").replaceChildren("What you type is kept as a draft and the whole team sees it. Press Save when the follow-up is finished. ",
-    ar("اللي بتكتبه بيتحفظ مسودة لوحده وكل الفريق بيشوفه، ودوس Save لما تخلّص المتابعة."));
+  $("#saveNote").replaceChildren("Press Enter to send a ticket, Shift + Enter for a new line. What you have not sent is kept as a draft. ",
+    ar("دوس Enter عشان تبعت التيكت، والتاريخ بيتسجل لوحده. اللي ما بعتّهوش بيفضل محفوظ مسودة."));
   buildControls();
   $("#empty").hidden = false; $("#empty").textContent = "Loading orders…";
-  poll().then(() => { for (const c of S.pending.keys()) schedule(c, 0); });
+  poll().then(flushAll);
   clearInterval(tick); tick = setInterval(renderSync, 20000);
 }
 function stopPolling(){ clearTimeout(pollTimer); clearInterval(tick); }
@@ -173,11 +180,14 @@ async function poll(){
     S.online = true; S.sync = d.sync;
     const rulesMoved = d.rules && (d.rules.stalled !== CONFIG.stalledDays || d.rules.shipped !== CONFIG.stalledDaysByStatus.shipped);
     if (rulesMoved){ CONFIG.stalledDays = d.rules.stalled; CONFIG.stalledDaysByStatus.shipped = d.rules.shipped; }
-    if (d.full){ S.orders.clear(); S.notes.clear(); }
+    if (d.full) for (const m of [S.orders, S.tickets, S.drafts, S.owners]) m.clear();
     for (const r of d.orders){ const o = Core.fromApi(d.fields, r); S.orders.set(o.code, o); }
-    for (const n of d.notes) takeNote(n);
+    for (const t of d.tickets) takeTicket(t);
+    for (const x of d.drafts) takeDraft(x);
+    for (const x of d.owners) S.owners.set(x.code, x.name);
+    S.people = d.people; S.quick = d.quick; renderHere(d.online);
     S.rev = d.rev;
-    if (d.full || d.orders.length || d.notes.length || rulesMoved) refresh();
+    if (d.full || d.orders.length || d.tickets.length || d.drafts.length || d.owners.length || rulesMoved) refresh();
     announce();
   } catch (e){
     if (e.status === 403 && e.message === "change_password"){ polling = false; return newPassword(); }
@@ -189,7 +199,7 @@ async function poll(){
   if (!document.hidden) pollTimer = setTimeout(poll, S.online ? POLL_MS : 30000);
 }
 document.addEventListener("visibilitychange", () => { if (S.live && S.user && !document.hidden) poll(); });
-window.addEventListener("online", () => { if (S.live && S.user){ poll(); for (const c of S.pending.keys()) schedule(c, 0); } });
+window.addEventListener("online", () => { if (S.live && S.user){ poll(); flushAll(); } });
 
 function renderSync(){
   const e = $("#sync");
@@ -201,100 +211,185 @@ function renderSync(){
     late ? "Vendoor data is late. Last checked " + ago(S.sync.at) : "Live. Vendoor data up to " + fmtTime(src);
   e.title = "This page updates by itself. Vendoor's data reaches it about every half hour.";
 }
+/** The people who have the dashboard open now. */
+function renderHere(online){
+  if (JSON.stringify(online) === JSON.stringify(S.online) && $("#here").children.length) return;
+  S.online = online;
+  $("#here").replaceChildren(el("span", {class: "sub"}, "Here now ", ar("موجودين دلوقتي")), ...online.map(n => el("span", {class: "face", title: n, dir: "auto"}, [...n][0].toUpperCase())));
+}
 async function signOut(){
-  if (S.pending.size && !confirm("Some text is not saved on the server yet and will be lost. Sign out anyway?")) return;
+  if ((S.typed.size || S.outbox.size) && !confirm("Some text is not on the server yet and will be lost. Sign out anyway?")) return;
   try { await api("logout", {}); } catch (e){ if (e.status !== 401) return flash("Could not sign out. Check the connection."); }
-  store(pendingKey(), null); S.user = null; S.orders.clear(); S.notes.clear(); rows.clear(); $("#rows").replaceChildren();
+  store(localKey(), null); S.user = null; for (const m of [S.orders, S.tickets, S.drafts, S.owners, S.typed, S.outbox]) m.clear(); rows.clear(); $("#rows").replaceChildren();
   signIn();
 }
 
-/* ---------- drafts: typed text is kept in the browser at once and sent a moment later ---------- */
-const pendingKey = () => "mennova-pending-v2:" + (S.user ? S.user.name : "");
-const FILE_NOTES = "mennova-notes-v2";
-const noteOf = code => S.pending.get(code) || S.notes.get(code);
-function keepPending(){
-  const o = {};
-  for (const [c, p] of S.pending) o[c] = {action: p.action, feedback: p.feedback, due: p.due, state: p.state, base: p.base, seq: p.seq, order_status: p.order_status};
-  return store(pendingKey(), S.pending.size ? JSON.stringify(o) : null);
+/* ---------- tickets: typed text is kept in the browser at once and on the server a moment later; Enter sends it ---------- */
+const localKey = () => "mennova-unsent-v3:" + (S.user ? S.user.name : "");
+const FILE_TICKETS = "mennova-tickets-v3";
+const me = () => S.user ? S.user.name : "";
+const NONE = {last: null, draft: false, owner: "", text: "", count: 0};
+function infoOf(code){
+  const list = S.tickets.get(code), dr = S.drafts.get(code), typed = S.typed.get(code), owner = S.owners.get(code) || "", out = [...S.outbox.values()].filter(t => t.code === code);
+  if (!list && !dr && !typed && !owner && !out.length) return NONE;
+  const all = (list || []).concat(out);
+  return {last: all[all.length - 1] || null, count: all.length, owner, draft: !!(typed && (typed.text || typed.action)) || [...(dr || new Map())].some(([n, d]) => (d.text || d.action) && !(typed && n === me())),
+    text: all.map(t => t.action + " " + t.text + " " + t.by_name).join(" ") + " " + owner};
 }
-/** A note from the server. If something else is being typed here on the same order, show both. */
-function takeNote(n){
-  S.notes.set(n.code, n);
-  const p = S.pending.get(n.code);
-  if (!p || p.sending) return;
-  if (p.action === n.action && p.feedback === n.feedback && p.due === n.due && (p.state === n.state || p.state === "draft")){ S.pending.delete(n.code); keepPending(); }
-  else if (n.ver !== p.base && n.by_name !== S.user.name) p.clash = n;
+/** What is in this person's ticket box: from this page, or left there earlier or on another device. */
+const boxOf = code => S.typed.get(code) || (S.drafts.get(code) || new Map()).get(me()) || {action: "", text: ""};
+function keepLocal(){
+  return store(localKey(), S.typed.size || S.outbox.size ? JSON.stringify({typed: Object.fromEntries([...S.typed].map(([c, d]) => [c, {action: d.action, text: d.text}])), outbox: [...S.outbox.values()]}) : null);
 }
-function edit(code, patch){
-  const old = noteOf(code) || {}, p = S.pending.get(code), o = S.orders.get(code);
-  const next = Object.assign({action: old.action || "", feedback: old.feedback || "", due: old.due || "", state: "draft"}, patch,
-    {base: p ? p.base : old.ver || 0, seq: (p ? p.seq : 0) + 1, sending: p ? p.sending : false, clash: p ? p.clash : null, error: "", order_status: o ? o.statusText : ""});
-  S.pending.set(code, next);
-  if (!S.live) return saveInBrowser(code);
-  next.kept = keepPending();
-  schedule(code, patch.state === "done" ? 0 : SAVE_MS);
+function takeTicket(t){
+  const list = (S.tickets.get(t.code) || []).filter(x => x.id !== t.id);
+  if (!t.gone) list.push(t);
+  list.sort((a, b) => a.id - b.id);
+  if (list.length) S.tickets.set(t.code, list); else S.tickets.delete(t.code);
+  if (S.outbox.delete(t.uid)) keepLocal();
+}
+function takeDraft(d){
+  if (!S.drafts.has(d.code)) S.drafts.set(d.code, new Map());
+  const m = S.drafts.get(d.code);
+  if (d.text || d.action) m.set(d.by_name, d); else m.delete(d.by_name);
+}
+/** One request at a time for each order, in the order they were made: a late draft can never land after the ticket it became. */
+const lines = new Map();
+function inLine(code, job){ const p = (lines.get(code) || Promise.resolve()).then(job, job); lines.set(code, p); return p; }
+
+function type(code, patch){
+  const d = Object.assign({action: "", text: ""}, boxOf(code), patch);
+  clearTimeout((S.typed.get(code) || {}).timer);
+  const mine = {action: d.action, text: d.text, timer: S.live ? setTimeout(() => saveDraft(code), SAVE_MS) : 0};
+  S.typed.set(code, mine); mine.kept = keepLocal();
   paint(code);
 }
-function schedule(code, ms){ const p = S.pending.get(code); if (!p) return; clearTimeout(p.timer); p.timer = setTimeout(() => send(code), ms); }
-async function send(code, leaving){
-  const p = S.pending.get(code);
-  if (!p || p.clash || (p.sending && !leaving)) return;
-  clearTimeout(p.timer);
-  const seq = p.seq, state = p.state;
-  p.sending = true; paint(code);
-  try {
-    const {note} = await api("note", {code, action: p.action, feedback: p.feedback, due: p.due, state, base: p.base}, leaving);
-    if (note) S.notes.set(code, note); else S.notes.delete(code);
-    p.sending = false; p.error = "";
-    if (p.seq === seq){ S.pending.delete(code); if (state === "done") flash("Saved. اتحفظ"); }
-    else { p.base = note ? note.ver : 0; schedule(code, 0); }
-    keepPending();
-  } catch (e){
-    p.sending = false;
-    if (e.status === 409){ p.clash = e.data.note; S.notes.set(code, e.data.note); }
-    else if (e.status === 401){ S.user = null; return signIn(); }
-    else if (e.status === 404 || e.status === 400) p.error = "The server refused this. Copy your text and reload the page.";
-    else { p.error = p.kept === false ? "Not saved. Keep this page open." : "Kept on this device. It will be sent when the connection is back."; schedule(code, 6000); }
+function saveDraft(code, leaving){
+  const d = S.typed.get(code); if (!d || !S.live) return;
+  const go = async () => {
+    if (S.typed.get(code) !== d) return; // typed on, or sent
+    try {
+      await api("draft", {code, action: d.action, text: d.text}, leaving);
+      if (S.typed.get(code) !== d) return;
+      S.typed.delete(code); takeDraft({code, by_name: me(), action: d.action, text: d.text, at: Math.floor(Date.now() / 1000)}); keepLocal();
+    } catch (e){
+      if (e.status === 401){ S.user = null; return signIn(); }
+      if (S.typed.get(code) === d && e.status !== 404){ d.waiting = true; clearTimeout(d.timer); d.timer = setTimeout(() => saveDraft(code), 6000); }
+    }
+    paint(code);
+  };
+  return leaving ? go() : inLine(code, go);
+}
+function newUid(){ return window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(16) + "-" + Math.random().toString(16).slice(2, 14); }
+/** Enter: the box becomes a ticket at once; the server gives it its time. */
+function sendTicket(code){
+  const d = boxOf(code), text = d.text.trim(), o = S.orders.get(code);
+  if (!text && !d.action) return flash("Write the ticket first. اكتب التيكت الأول");
+  clearTimeout((S.typed.get(code) || {}).timer);
+  const t = {uid: newUid(), code, action: d.action, text, by_name: me(), at: Math.floor(Date.now() / 1000), order_status: o ? o.statusText : ""};
+  S.typed.delete(code); if (S.drafts.has(code)) S.drafts.get(code).delete(me());
+  if (!S.live){
+    if (!keepFileTickets(code, (S.tickets.get(code) || []).concat(Object.assign({id: Date.now()}, t)))){ S.typed.set(code, {action: d.action, text: d.text}); flash("Not saved: this browser's storage is full. Export the list first."); }
+    else { keepLocal(); flash("Saved in this browser"); }
+    return refresh(code);
   }
-  refresh(code);
+  S.outbox.set(t.uid, t); keepLocal(); refresh(code);
+  inLine(code, () => deliver(t.uid));
 }
-/** File mode: this browser is the only place, so say plainly when it could not keep the text. */
-function saveInBrowser(code){
-  const p = S.pending.get(code);
-  clearTimeout(p.timer);
-  p.timer = setTimeout(() => {
-    const n = {code, action: p.action, feedback: p.feedback, due: p.due, state: p.action || p.feedback || p.due ? p.state : "", order_status: p.order_status, at: Math.floor(Date.now() / 1000), by_name: ""};
-    const all = Object.fromEntries(S.notes); all[code] = n;
-    if (store(FILE_NOTES, JSON.stringify(all))){ S.notes.set(code, n); S.pending.delete(code); if (n.state === "done") flash("Saved in this browser"); }
-    else p.error = "Not saved: this browser's storage is full. Export the list before you close the page.";
-    refresh(code);
-  }, p.state === "done" ? 0 : 400);
-  paint(code);
+async function deliver(uid){
+  const t = S.outbox.get(uid); if (!t || !S.user) return;
+  try {
+    const {ticket} = await api("send", {uid, code: t.code, action: t.action, text: t.text});
+    takeTicket(ticket);
+    flash("Sent. اتبعتت", "Undo  تراجع", () => takeBack(ticket));
+  } catch (e){
+    if (e.status === 401){ S.user = null; return signIn(); }
+    if (e.status === 400 || e.status === 404) t.error = "refused";
+    else { t.error = "waiting"; setTimeout(() => inLine(t.code, () => deliver(uid)), 6000); }
+  }
+  refresh(t.code);
 }
-window.addEventListener("pagehide", () => { if (S.live) for (const [c, p] of S.pending) if (!p.error || p.kept === false) send(c, true); });
-function settle(code, mine){ // two people wrote on the same order
-  const p = S.pending.get(code);
-  if (!p || !p.clash) return;
-  if (mine){ p.base = p.clash.ver; p.clash = null; p.seq++; keepPending(); send(code); }
-  else { S.pending.delete(code); keepPending(); }
-  const r = rows.get(code); if (r) r.fill(true);
-  refresh(code);
+async function takeBack(t){
+  if (!S.live){ keepFileTickets(t.code, (S.tickets.get(t.code) || []).filter(x => x.id !== t.id)); return refresh(t.code); }
+  try { await api("unsend", {id: t.id}); takeTicket(Object.assign({}, t, {gone: 1})); if (!boxOf(t.code).text) type(t.code, {action: t.action, text: t.text}); refresh(t.code); paint(t.code, true); }
+  catch (e){ flash("Could not take the ticket back. Try again."); }
+}
+function flushAll(){ for (const c of S.typed.keys()) saveDraft(c); for (const [u, t] of S.outbox) if (t.error !== "refused") inLine(t.code, () => deliver(u)); }
+window.addEventListener("pagehide", () => {
+  if (!S.live || !S.user) return;
+  for (const c of S.typed.keys()) saveDraft(c, true);
+  for (const t of S.outbox.values()) if (t.error !== "refused") api("send", {uid: t.uid, code: t.code, action: t.action, text: t.text}, true).catch(() => {}); // the same uid, so never twice
+});
+/** File mode: this browser is the only place. */
+function keepFileTickets(code, list){
+  const old = S.tickets.get(code);
+  if (list.length) S.tickets.set(code, list); else S.tickets.delete(code);
+  if (store(FILE_TICKETS, JSON.stringify(Object.fromEntries(S.tickets)))) return true;
+  if (old) S.tickets.set(code, old); else S.tickets.delete(code);
+  return false;
+}
+
+/** The tickets of an order and the box to write the next one. In the list it shows the last two, in the order's card all of them. */
+function makeTalk(code, whole){
+  const list = el("ol", {class: "tickets"}), more = el("button", {class: "link", onclick: () => openOrder(code)}), writing = el("div", {class: "writing"}), state = el("span", {class: "sub"});
+  const action = el("select", {"aria-label": "Action", onchange: () => type(code, {action: action.value})});
+  const text = el("textarea", {rows: 1, maxLength: 2000, dir: "auto", placeholder: "Write a ticket, Enter sends it…  اكتب التيكت", "aria-label": "Ticket", oninput: () => type(code, {text: text.value}), onkeydown: e => {
+    if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
+    e.preventDefault(); type(code, {text: text.value}); sendTicket(code); fill(true);
+  }});
+  const send = el("button", {class: "btn primary", onclick: () => { sendTicket(code); fill(true); text.focus(); }}, "Send");
+  const quick = el("div", {class: "quick"});
+  const root = el("div", {class: "talk" + (whole ? " whole" : "")}, more, list, writing, el("div", {class: "box"}, action, text, send), quick, state);
+  let sig = "", qsig = "";
+  function bubble(t){
+    const mine = S.live && t.by_name === me(), refused = t.error === "refused";
+    return el("li", {class: "bubble" + (t.id ? "" : " going")},
+      el("div", {class: "bubble-head"}, t.by_name && el("b", {}, el("bdi", {}, t.by_name)), el("time", {title: new Date(t.at * 1000).toLocaleString("en-GB")}, t.id ? fmtTime(new Date(t.at * 1000)) : refused ? "Not sent" : t.error ? "Waiting for the connection…" : "Sending…"),
+        t.id && whole && (mine || !S.live || S.user.role === "admin") && el("button", {class: "link", onclick: () => confirm("Take this ticket back? The team will no longer see it.") && takeBack(t)}, "Take back"),
+        refused && el("button", {class: "link", onclick: () => { S.outbox.delete(t.uid); type(code, {action: t.action, text: t.text}); refresh(code); fill(true); }}, "Edit it")),
+      t.action && el("span", {class: "tag-action"}, t.action), t.text && el("div", {class: "bubble-text", dir: "auto"}, t.text));
+  }
+  function fill(force){
+    const d = boxOf(code), typed = S.typed.get(code), all = (S.tickets.get(code) || []).concat([...S.outbox.values()].filter(t => t.code === code));
+    const others = [...(S.drafts.get(code) || new Map())].filter(([n, x]) => n !== me() && Date.now() / 1000 - x.at < 86400);
+    const s = JSON.stringify([all.map(t => [t.id, t.uid, t.text, t.error]), others]);
+    if (s !== sig){
+      sig = s;
+      const shown = whole ? all : all.slice(-2);
+      list.replaceChildren(...shown.map(bubble)); list.hidden = !shown.length;
+      more.hidden = whole || all.length <= 2; more.textContent = "Show all " + all.length + " tickets";
+      writing.replaceChildren(...others.map(([n, x]) => el("div", {}, el("bdi", {}, n), " has a draft: ", el("bdi", {}, [x.action, x.text].filter(Boolean).join(" · "))))); writing.hidden = !others.length;
+      if (whole) list.scrollTop = list.scrollHeight;
+    }
+    if (!action.options.length || (d.action && ![...action.options].some(x => x.value === d.action)))
+      action.replaceChildren(el("option", {value: ""}, "Action…"), ...[...new Set(CONFIG.actions.concat(d.action || []))].map(a => el("option", {value: a}, a)));
+    const active = document.activeElement, put = (e, v) => { if ((force || e !== active) && e.value !== v) e.value = v; };
+    put(action, d.action || ""); put(text, d.text || "");
+    const q = JSON.stringify(S.quick);
+    if (q !== qsig){ qsig = q; quick.replaceChildren(...S.quick.map(x => el("button", {type: "button", dir: "auto", onmousedown: e => e.preventDefault(), onclick: () => { const now = boxOf(code).text.trim(); type(code, {text: now ? now + " " + x : x}); fill(true); text.focus(); }}, x))); }
+    state.textContent = !(d.text || d.action) ? "" : !typed ? "Draft kept" : typed.kept === false ? "Draft not kept: this browser's storage is full" : typed.waiting ? "Draft kept on this device" : S.live ? "Draft, saving…" : "Draft kept in this browser";
+  }
+  return {el: root, fill, text};
 }
 
 /* ---------- controls ---------- */
 const TABS = [["follow", "Follow-up", "المتابعة"], ["returns", "Returns & cancellations", "المرتجعات"], ["all", "All orders", "كل الأوردرات"], ["insights", "Numbers", "الأرقام"], ["activity", "Activity", "سجل التعديلات"]];
-const VIEW_CHIPS = [["all", "All", "الكل"], ["todo", "Not followed up", "محتاج متابعة"], ["stalled", "Stalled", "واقف"], ["due", "Due today", "ميعاده جه"], ["draft", "Drafts", "مسودات"]];
+const VIEW_CHIPS = [["all", "All", "الكل"], ["todo", "Not followed up", "محتاج متابعة"], ["stalled", "Stalled", "واقف"], ["today", "Followed up today", "اتابع النهاردة"], ["mine", "Assigned to me", "بتوعي"], ["draft", "Drafts", "مسودات"]];
 function buildControls(){
   $("#tabs").replaceChildren(...TABS.filter(([k]) => k !== "activity" || (S.live && S.user.role === "admin")).map(([k, t, a]) => el("button", {class: "tab", role: "tab", "data-tab": k, onclick: () => { S.f.tab = k; S.f.view = "all"; S.f.status = ""; S.limit = PAGE; refresh(); }}, t + " ", ar(a))));
   $("#views").replaceChildren(...VIEW_CHIPS.map(([k, t, a]) => el("button", {class: "chip", "data-view": k, onclick: () => { S.f.view = k; S.limit = PAGE; refresh(); }}, t + " ", ar(a), el("b", {}))));
 }
-for (const [id, key] of [["#fStatus", "status"], ["#fAction", "action"], ["#fGov", "gov"], ["#fCourier", "courier"], ["#fFrom", "from"], ["#fTo", "to"]])
+for (const [id, key] of [["#fStatus", "status"], ["#fAction", "action"], ["#fOwner", "owner"], ["#fGov", "gov"], ["#fCourier", "courier"], ["#fFrom", "from"], ["#fTo", "to"]])
   $(id).addEventListener("change", e => { S.f[key] = e.target.value; S.limit = PAGE; refresh(); });
 $("#search").addEventListener("input", e => { S.f.search = e.target.value; S.limit = PAGE; clearTimeout(S.searchTimer); S.searchTimer = setTimeout(refresh, 120); });
 $("#clearBtn").addEventListener("click", () => {
-  Object.assign(S.f, {view: "all", search: "", status: "", action: "", gov: "", courier: "", from: "", to: ""});
+  Object.assign(S.f, {view: "all", search: "", status: "", action: "", owner: "", gov: "", courier: "", from: "", to: ""});
   for (const id of ["#search", "#fFrom", "#fTo"]) $(id).value = "";
   S.limit = PAGE; refresh();
+});
+document.addEventListener("keydown", e => { // "/" goes to the search from anywhere
+  if (e.key !== "/" || e.ctrlKey || e.metaKey || dialog.open || $("#listPane").hidden || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+  e.preventDefault(); $("#search").focus(); $("#search").select();
 });
 $("#moreBtn").addEventListener("click", () => { S.limit += PAGE; refresh(); });
 function options(id, first, list, value){
@@ -308,6 +403,8 @@ function fillFilters(tabOrders){
   if (S.f.status && !byStatus.has(S.f.status)) S.f.status = "";
   options("#fStatus", "All statuses", CONFIG.statuses.filter(s => byStatus.has(s.key)).map(s => [s.key, s.label + " (" + num(byStatus.get(s.key)) + ")"]), S.f.status);
   options("#fAction", "All actions", CONFIG.actions.map(a => [a, a]), S.f.action);
+  options("#fOwner", "Assigned to anyone", [["-", "Nobody yet"], ...S.people.map(p => [p, p])], S.f.owner);
+  $("#fOwner").hidden = !S.live;
   options("#fGov", "All governorates", [...new Set([...S.orders.values()].map(o => o.gov))].filter(Boolean).sort((a, b) => a.localeCompare(b, "ar")).map(g => [g, g]), S.f.gov);
   const couriers = [...new Set([...S.orders.values()].map(o => o.courier))].filter(Boolean).sort();
   options("#fCourier", "All couriers", couriers.map(g => [g, g]), S.f.courier);
@@ -321,6 +418,7 @@ const typing = () => $("#rows").contains(document.activeElement);
 function refresh(code){
   if ($("#app").hidden) return;
   const now = new Date(), all = [...S.orders.values()];
+  if (card && dialog.open) card.fill();
   renderCards(all, now);
   const insights = S.f.tab === "insights", activity = S.f.tab === "activity", list = !insights && !activity;
   document.querySelectorAll("#tabs .tab").forEach(b => b.setAttribute("aria-selected", b.dataset.tab === S.f.tab));
@@ -329,19 +427,19 @@ function refresh(code){
   S.activityOpen = false;
   if (insights) return renderInsights(all, now);
 
-  const tab = Core.select(all, noteOf, {tab: S.f.tab}, now);
+  const tab = Core.select(all, infoOf, {tab: S.f.tab}, now);
   document.querySelectorAll("#views .chip").forEach(b => {
     b.setAttribute("aria-pressed", b.dataset.view === S.f.view);
-    b.querySelector("b").textContent = num(tab.filter(o => Core.VIEWS[b.dataset.view](o, noteOf(o.code), now)).length);
-    b.hidden = b.dataset.view === "stalled" && S.f.tab === "returns";
+    b.querySelector("b").textContent = num(tab.filter(o => Core.VIEWS[b.dataset.view](o, infoOf(o.code), S.f, now)).length);
+    b.hidden = (b.dataset.view === "stalled" && S.f.tab === "returns") || (b.dataset.view === "mine" && !S.live);
   });
   $("#views").hidden = S.f.tab === "follow"; // there the cards above do the same
   fillFilters(tab);
-  $("#clearBtn").hidden = !(S.f.search || S.f.status || S.f.action || S.f.gov || S.f.courier || S.f.from || S.f.to || S.f.view !== "all");
+  $("#clearBtn").hidden = !(S.f.search || S.f.status || S.f.action || S.f.owner || S.f.gov || S.f.courier || S.f.from || S.f.to || S.f.view !== "all");
   if (typing()){ waiting = true; for (const c of code ? [code] : rows.keys()) paint(c); return; }
 
   waiting = false;
-  shownList = Core.select(all, noteOf, S.f, now);
+  shownList = Core.select(all, infoOf, S.f, now);
   const page = shownList.slice(0, S.limit), keep = new Set(page.map(o => o.code)), box = $("#rows");
   for (const [c, r] of rows) if (!keep.has(c)){ r.el.remove(); rows.delete(c); }
   page.forEach((o, i) => {
@@ -362,29 +460,25 @@ function refresh(code){
   $("#moreBtn").textContent = "Show " + num(Math.min(PAGE, rest)) + " more (" + num(rest) + " left)";
 }
 $("#rows").addEventListener("focusout", () => setTimeout(() => { if (waiting && !typing()) refresh(); }, 250));
-function paint(code){ const r = rows.get(code); if (r) r.fill(); }
+function paint(code, force){ const r = rows.get(code); if (r) r.fill(force); if (card && card.code === code && dialog.open) card.fill(force); }
 
 function makeRow(code){
   const c = {}, box = cls => c[cls] = el("div", {class: "c-" + cls, role: "cell"});
   const row = el("div", {class: "row", role: "row"}, box("order"), box("customer"), box("items"), box("status"), box("ticket"), box("follow"));
-  const action = el("select", {"aria-label": "Action", onchange: () => edit(code, {action: action.value})});
-  const due = el("input", {type: "date", onchange: () => edit(code, {due: due.value})});
-  const save = el("button", {class: "btn", title: "The follow-up is finished", onclick: () => edit(code, {state: "done"})}, "Save");
-  const text = el("textarea", {rows: 1, maxLength: 2000, dir: "auto", placeholder: "Write the reply…  اكتب الرد", "aria-label": "Feedback", oninput: () => edit(code, {feedback: text.value}),
-    onkeydown: e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) edit(code, {state: "done", feedback: text.value}); }});
-  const state = el("div", {class: "state"}), clash = el("div", {class: "clash", hidden: true});
-  c.follow.append(el("div", {class: "follow"}, action, el("label", {class: "due"}, "Follow up again on", due), save, text, state, clash));
+  const talk = makeTalk(code, false);
+  c.follow.append(talk.el);
 
-  let sig = "", stateSig = "";
+  let sig = "";
   function fill(force){
     const o = S.orders.get(code); if (!o) return;
-    const n = noteOf(code) || {}, now = new Date(), st = STATUS[o.status], d = Core.daysIn(o, now), late = Core.isStalled(o, now);
-    const s = JSON.stringify([o.name, o.phone, o.phone2, o.gov, o.city, o.items, o.more, o.total, o.statusText, o.courier, o.ticket, o.created, d]);
+    talk.fill(force);
+    const info = infoOf(code), now = new Date(), st = STATUS[o.status], d = Core.daysIn(o, now), late = Core.isStalled(o, now);
+    const s = JSON.stringify([o.name, o.phone, o.phone2, o.gov, o.city, o.items, o.more, o.total, o.statusText, o.courier, o.ticket, o.created, d, info.owner, info.last && Core.needsFollowUp(o, info)]);
     if (s !== sig){
       sig = s;
       const url = Core.vendoorLink(code);
-      c.order.replaceChildren(url ? el("a", {class: "code", href: url, target: "_blank", rel: "noopener noreferrer", title: "Open this order on Vendoor"}, code, el("span", {class: "on-vendoor"}, "فيندور ↗")) : el("span", {class: "code plain"}, code.startsWith("~") ? "" : code),
-        el("div", {class: "sub"}, fmtDay(o.createdDate)), el("button", {class: "link", onclick: () => openOrder(code)}, "Details"));
+      c.order.replaceChildren(el("button", {class: "code", title: "Open the order's card", onclick: () => openOrder(code)}, code.startsWith("~") ? "Details" : code),
+        url && el("a", {class: "on-vendoor", href: url, target: "_blank", rel: "noopener noreferrer", title: "Open this order on Vendoor"}, "فيندور ↗"), el("div", {class: "sub"}, fmtDay(o.createdDate)), info.owner && el("div", {class: "owner", title: "Assigned to " + info.owner}, el("bdi", {}, info.owner)));
       const phones = [...new Set([o.phone, o.phone2])].filter(p => Core.phoneDigits(p).length >= 7), wa = Core.whatsapp(o.phone);
       c.customer.replaceChildren(el("div", {class: "name", dir: "auto"}, o.name || "–"),
         el("div", {class: "contact"}, phones.map(p => el("a", {href: "tel:" + Core.phoneDigits(p)}, p)), wa && el("a", {href: wa, target: "_blank", rel: "noopener noreferrer"}, "WhatsApp")),
@@ -393,35 +487,19 @@ function makeRow(code){
         ...(o.items.length > 3 || o.more ? [el("div", {class: "sub"}, o.more ? "and more products" : "and " + (o.items.length - 3) + " more")] : []),
         ...(o.total ? [el("div", {class: "sub"}, num(o.total) + " EGP")] : []));
       c.status.replaceChildren(el("span", {class: "pill " + st.group, title: o.statusText}, o.status === "other" ? o.statusText || "Unknown" : st.label), el("div", {class: "ar start"}, st.ar),
-        el("div", {class: late ? "late-tag" : "sub"}, d == null ? "" : (late ? "Stalled, " : "") + (d === 0 ? "since today" : d + (d === 1 ? " day" : " days"))), el("div", {class: "sub"}, o.courier || ""));
+        el("div", {class: late ? "late-tag" : "sub"}, d == null ? "" : (late ? "Stalled, " : "") + (d === 0 ? "since today" : d + (d === 1 ? " day" : " days"))), el("div", {class: "sub"}, o.courier || ""),
+        info.last && Core.needsFollowUp(o, info) ? el("div", {class: "moved"}, "Moved after the last ticket ", ar("الحالة اتغيرت بعد آخر تيكت")) : "");
       c.ticket.replaceChildren(...(o.ticket ? [el("div", {dir: "auto"}, o.ticket.length > 140 ? o.ticket.slice(0, 140) + "…" : o.ticket), el("div", {class: "sub"}, fmtTime(Core.parseDate(o.ticketAt)))] : []));
     }
-    const active = document.activeElement, put = (e, v) => { if ((force || e !== active) && e.value !== v) e.value = v; };
-    if (!action.options.length || (n.action && ![...action.options].some(x => x.value === n.action)))
-      action.replaceChildren(el("option", {value: ""}, "Action…"), ...[...new Set(CONFIG.actions.concat(n.action || []))].map(a => el("option", {value: a}, a)));
-    put(action, n.action || ""); put(due, n.due || ""); put(text, n.feedback || "");
-
-    const p = S.pending.get(code), moved = !p && n.state === "done" && Core.needsFollowUp(o, n);
-    const ss = JSON.stringify([n.state, n.by_name, n.at && ago(n.at), p && [p.sending, p.error, p.clash], moved]);
-    if (ss === stateSig) return;
-    stateSig = ss;
-    save.disabled = !(n.action || n.feedback || n.due) || (n.state === "done" && !p);
-    save.classList.toggle("primary", n.state === "draft");
-    state.replaceChildren(...(p && p.error ? [el("span", {class: "tag bad"}, p.error)] : p && !p.clash ? [el("span", {class: "tag draft"}, p.state === "done" ? "Saving…" : "Draft"), p.state === "done" ? "" : "saving…"] :
-      n.state ? [el("span", {class: "tag " + n.state}, n.state === "done" ? "Saved" : "Draft"), el("span", {dir: "auto"}, n.by_name || ""), el("span", {}, n.at ? ago(n.at) : "")] : []).filter(Boolean));
-    if (moved) state.append(el("div", {class: "moved"}, "The order moved to “" + st.label + "” after this. ", ar("حالة الأوردر اتغيرت بعد المتابعة دي")));
-    clash.hidden = !(p && p.clash);
-    if (p && p.clash) clash.replaceChildren(el("span", {dir: "auto"}, p.clash.by_name), " also wrote on this order: ", el("q", {dir: "auto"}, [p.clash.action, p.clash.feedback, p.clash.due].filter(Boolean).join(" · ") || "(cleared it)"),
-      el("div", {}, el("button", {class: "btn", onclick: () => settle(code, false)}, "Use theirs"), el("button", {class: "btn", onclick: () => settle(code, true)}, "Keep mine")));
   }
   return {el: row, fill};
 }
 
 /* ---------- cards ---------- */
 function renderCards(all, now){
-  const open = all.filter(o => Core.group(o) === "open"), n = view => open.filter(o => Core.VIEWS[view](o, noteOf(o.code), now)).length;
+  const open = all.filter(o => Core.group(o) === "open"), n = view => open.filter(o => Core.VIEWS[view](o, infoOf(o.code), S.f, now)).length;
   const cards = [["Open orders", "أوردرات مفتوحة", open.length, "all"], ["Not followed up", "محتاجة متابعة", n("todo"), "todo"], ["Stalled", "واقفة أكتر من المسموح", n("stalled"), "stalled"],
-    ["Due today", "ميعاد متابعتها جه", n("due"), "due"], ["Drafts", "مسودات لسه ما خلصتش", n("draft"), "draft"]];
+    ["Followed up today", "اتابعت النهاردة", n("today"), "today"], ...(S.live ? [["Assigned to me", "بتوعي", n("mine"), "mine"]] : []), ["Drafts", "مسودات لسه ما اتبعتتش", n("draft"), "draft"]];
   const box = $("#cards");
   if (!box.children.length) box.append(...cards.map(([t, a, , view]) => el("button", {class: "card", onclick: () => { Object.assign(S.f, {tab: "follow", view, status: ""}); S.limit = PAGE; refresh(); }},
     el("span", {class: "k"}, t), el("span", {class: "v"}), el("span", {class: "ar"}, a))));
@@ -472,6 +550,8 @@ $("#dialogClose").addEventListener("click", () => dialog.close());
 dialog.addEventListener("click", e => { if (e.target === dialog) dialog.close(); });
 function openDialog(title, ...body){ $("#dialogTitle").textContent = title; $("#dialogBody").replaceChildren(...body.filter(Boolean)); if (!dialog.open) dialog.showModal(); }
 
+let card = null; // the order's card that is open: {code, fill}
+dialog.addEventListener("close", () => { card = null; if (waiting) refresh(); });
 async function openOrder(code){
   const o = S.orders.get(code); if (!o) return;
   const st = STATUS[o.status], facts = el("dl", {class: "facts"}), fact = (k, v) => { if (v) facts.append(el("dt", {}, k), el("dd", {dir: "auto"}, v)); };
@@ -480,16 +560,24 @@ async function openOrder(code){
   fact("Ordered", fmtTime(o.createdDate)); fact("Shipping", o.ship ? num(o.ship) + " EGP" : ""); fact("Total", o.total ? num(o.total) + " EGP" : "");
   (o.extra || []).forEach(([k, v]) => fact(k, v));
   const items = el("section", {}, el("h3", {}, "Products"), el("table", {class: "stats"}, el("tbody", {}, o.items.map(i => el("tr", {}, el("td", {dir: "auto"}, i.name, el("div", {class: "sub"}, parts(i.color, i.size))), el("td", {}, "× " + i.qty), el("td", {}, i.price ? num(i.price) + " EGP" : ""))))));
-  const more = el("div", {}, S.live ? "Loading the history…" : "");
+  const more = el("div", {}, S.live ? "Loading the history…" : ""), talk = makeTalk(code, true);
+  const owner = S.live ? el("select", {"aria-label": "Assigned to", onchange: async () => {
+    try { await api("assign", {code, name: owner.value}); S.owners.set(code, owner.value); refresh(code); flash(owner.value ? "Assigned to " + owner.value : "Assigned to nobody"); } catch (e){ owner.value = S.owners.get(code) || ""; flash("Could not change it. Try again."); }
+  }}, el("option", {value: ""}, "Nobody yet"), ...[...new Set(S.people.concat(S.owners.get(code) || []))].map(p => el("option", {value: p}, p))) : null;
+  if (owner) owner.value = S.owners.get(code) || "";
   const url = Core.vendoorLink(code);
-  openDialog(code.startsWith("~") ? o.name || "Order" : "Order " + code, url && el("div", {}, el("a", {class: "btn", href: url, target: "_blank", rel: "noopener noreferrer"}, "Open on Vendoor  فيندور ↗")), facts, items, more);
+  openDialog(code.startsWith("~") ? o.name || "Order" : "Order " + code,
+    el("div", {class: "inline"}, url && el("a", {class: "btn", href: url, target: "_blank", rel: "noopener noreferrer"}, "Open on Vendoor  فيندور ↗"), owner && el("label", {class: "assign"}, el("span", {}, "Assigned to ", ar("المسؤول")), owner)),
+    facts, items, el("section", {}, el("h3", {}, "Tickets ", ar("التيكتات")), talk.el), more);
+  card = {code, fill: talk.fill}; talk.fill();
   if (!S.live) return;
   try {
     const d = await api("order&code=" + encodeURIComponent(code));
+    if (!card || card.code !== code) return; // another card was opened meanwhile
     fact("Address", d.address);
     const line = (at, ...x) => el("li", {}, el("time", {}, at), el("div", {dir: "auto"}, ...x));
     more.replaceChildren(
-      ...(d.activity.length ? [el("section", {}, el("h3", {}, "Who changed what ", ar("مين عدّل إيه")), el("ul", {class: "log"}, d.activity.map(x => line(fmtTime(new Date(x.at * 1000)), el("b", {}, el("bdi", {}, x.by_name)), " " + (KINDS[x.kind] || x.kind), ...changes(x)))))] : []),
+      ...(d.activity.some(x => x.kind !== "sent") ? [el("section", {}, el("h3", {}, "Who changed what ", ar("مين عدّل إيه")), el("ul", {class: "log"}, d.activity.filter(x => x.kind !== "sent").map(x => line(fmtTime(new Date(x.at * 1000)), el("b", {}, el("bdi", {}, x.by_name)), " " + (KINDS[x.kind] || x.kind), ...changes(x)))))] : []),
       el("section", {}, el("h3", {}, "On Vendoor ", ar("سجل فيندور")), d.events.length ? el("ul", {class: "log"}, d.events.map(e => line(fmtTime(Core.parseDate(e.at)), e.text))) : el("p", {class: "hint"}, "Nothing recorded yet.")));
     more.style.display = "grid"; more.style.gap = "20px";
   } catch (e){ more.textContent = "Could not load the history. Close this and open it again."; }
@@ -531,13 +619,14 @@ function openPassword(){
 }
 
 /* ---------- who changed what ---------- */
-const KINDS = {draft: "wrote a draft", done: "finished a follow-up", cleared: "cleared the note", import: "imported a note", "user-add": "added a user", "user-off": "switched off", "user-on": "switched on", "user-role": "changed the role of", "user-password": "set a new password for",
+const KINDS = {sent: "sent a ticket", unsent: "took a ticket back", assign: "assigned the order", draft: "wrote a draft", done: "finished a follow-up", cleared: "cleared the note", import: "imported a note", "user-add": "added a user", "user-off": "switched off", "user-on": "switched on", "user-role": "changed the role of", "user-password": "set a new password for",
   password: "changed their own password", settings: "changed the settings", "telegram-on": "connected Telegram", "telegram-off": "disconnected Telegram", report: "sent the report to Telegram"};
 /** The before and after of one line, only the parts that changed. */
 function changes(x){
+  if (x.kind === "assign") return [x.now ? " to " : " to nobody", x.now ? el("bdi", {}, x.now) : "", x.was ? " (was " : "", x.was ? el("bdi", {}, x.was) : "", x.was ? ")" : ""];
   if (!x.code) return x.kind === "user-role" ? [" ", el("bdi", {}, x.was), " to " + x.now] : x.now ? [" ", el("bdi", {}, x.now)] : [];
   const read = t => { try { return JSON.parse(t) || {}; } catch (e){ return {}; } }, was = read(x.was), now = read(x.now);
-  return [["action", "Action"], ["feedback", "Feedback"], ["due", "Again on"]].filter(([k]) => (was[k] || "") !== (now[k] || "")).map(([k, t]) => el("div", {class: "change"}, el("span", {class: "sub"}, t + ": "),
+  return [["action", "Action"], ["feedback", "Ticket"], ["due", "Again on"]].filter(([k]) => (was[k] || "") !== (now[k] || "")).map(([k, t]) => el("div", {class: "change"}, el("span", {class: "sub"}, t + ": "),
     was[k] && el("del", {}, el("bdi", {}, was[k])), was[k] && now[k] ? " → " : "", now[k] ? el("bdi", {}, now[k]) : was[k] ? " (removed)" : ""));
 }
 const act = {days: 1, user: "", code: ""};
@@ -553,7 +642,7 @@ async function openActivity(force){
   const lines = d.list.map(x => el("li", {}, el("time", {}, fmtTime(new Date(x.at * 1000))), el("div", {}, el("b", {}, el("bdi", {}, x.by_name)), " " + (KINDS[x.kind] || x.kind), x.code && " on ", x.code && (S.orders.has(x.code) ? el("button", {class: "link", onclick: () => openOrder(x.code)}, x.code) : x.code), ...changes(x))));
   box.replaceChildren(
     el("div", {class: "period"}, [[1, "Today"], [7, "Last 7 days"], [30, "Last 30 days"]].map(([n, t]) => el("button", {class: "chip", "aria-pressed": String(act.days === n), onclick: () => again({days: n})}, t)), el("button", {class: "btn", onclick: () => openActivity(true)}, "Refresh")),
-    d.people.length ? el("table", {class: "stats"}, el("thead", {}, el("tr", {}, ["Person", "Follow-ups finished", "Orders worked on", "Last change"].map(t => el("th", {scope: "col"}, t)))),
+    d.people.length ? el("table", {class: "stats"}, el("thead", {}, el("tr", {}, ["Person", "Tickets sent", "Orders worked on", "Last change"].map(t => el("th", {scope: "col"}, t)))),
       el("tbody", {}, d.people.map(p => el("tr", {}, el("td", {}, el("button", {class: "link", dir: "auto", onclick: () => again({user: act.user === p.by_name ? "" : p.by_name})}, p.by_name)), el("td", {}, num(p.done)), el("td", {}, num(p.orders)), el("td", {}, ago(p.last))))))  : "",
     act.user ? el("p", {class: "table-sub"}, "Showing ", el("bdi", {}, act.user), " only. ", el("button", {class: "link", onclick: () => again({user: ""})}, "Show everyone")) : "",
     lines.length ? el("ul", {class: "log wide-log"}, lines) : el("div", {class: "empty"}, "Nothing was changed in these days. ", ar("مفيش تعديلات في الفترة دي")),
@@ -562,9 +651,9 @@ async function openActivity(force){
 
 /* ---------- alerts on the page ---------- */
 function alerts(now){
-  const open = [...S.orders.values()], of = f => Core.select(open, noteOf, f, now);
-  const due = open.filter(o => Core.isDue(noteOf(o.code), now)), late = of({tab: "follow", view: "stalled"}).filter(o => Core.needsFollowUp(o, noteOf(o.code)));
-  return {due, late, all: new Set([...due, ...late].map(o => o.code))};
+  const late = Core.select([...S.orders.values()], infoOf, {tab: "follow", view: "stalled"}, now).filter(o => Core.needsFollowUp(o, infoOf(o.code)));
+  const mine = Core.select([...S.orders.values()], infoOf, {tab: "follow", view: "mine", me: me()}, now).filter(o => Core.needsFollowUp(o, infoOf(o.code)));
+  return {late, mine, all: new Set([...late, ...mine].map(o => o.code))};
 }
 let known = null;
 function announce(){ // the bell, the tab's title, and a notification on this device when it was allowed
@@ -583,12 +672,12 @@ function openAlerts(){
     if (on) store("mennova-notify", null); else if (await Notification.requestPermission() === "granted") store("mennova-notify", "1"); else return flash("The browser blocked notifications for this site");
     openAlerts();
   }}, on ? "Stop notifications on this device" : "Notify me on this device") : null;
-  openDialog("Alerts", list("Follow up today", "ميعاد متابعتها جه", a.due), list("Stalled and not followed up", "واقفة ومحتاجة متابعة", a.late), toggle && el("div", {}, toggle, el("p", {class: "hint"}, "Works while this page is open. For alerts at any time, an admin can connect Telegram in Settings.")));
+  openDialog("Alerts", list("Assigned to you and not followed up", "بتوعك ومحتاجة متابعة", a.mine), list("Stalled and not followed up", "واقفة ومحتاجة متابعة", a.late), toggle && el("div", {}, toggle, el("p", {class: "hint"}, "Works while this page is open. For alerts at any time, an admin can connect Telegram in Settings.")));
 }
 
 /* ---------- settings: Telegram, alerts, rules ---------- */
 const SET_ERRORS = {bad_token: "Telegram does not know this token. Copy it again from @BotFather. التوكن غلط", bot_in_use: "Another app already uses this bot (for example n8n). Make a new bot for the dashboard. البوت ده مستخدم في حاجة تانية، اعمل بوت جديد", telegram_down: "Telegram did not answer. Try again in a minute.",
-  bad_days: "Days must be from 1 to 60.", bad_time: "Check the times.", bad_hours: "“From” must be earlier than “to”.", report_outside_hours: "A report time is outside the sending hours. ميعاد الريبورت بره ساعات الإرسال", too_many_tries: "Too many reports in a short time. Wait 15 minutes."};
+  bad_quick: "12 ready replies at most, each up to 120 characters.", bad_days: "Days must be from 1 to 60.", bad_time: "Check the times.", bad_hours: "“From” must be earlier than “to”.", report_outside_hours: "A report time is outside the sending hours. ميعاد الريبورت بره ساعات الإرسال", too_many_tries: "Too many reports in a short time. Wait 15 minutes."};
 const setProblem = e => e.message === "telegram_refused" ? "Telegram refused the message: " + e.data.detail : SET_ERRORS[e.message] || "That did not work. Try again.";
 let waitChat = null;
 dialog.addEventListener("close", () => clearTimeout(waitChat));
@@ -621,20 +710,21 @@ async function openSettings(){
 }
 function settingsForm(s){
   const number = v => el("input", {type: "number", min: 1, max: 60, value: v}), check = v => el("input", {type: "checkbox", checked: v}), time = v => el("input", {type: "time", value: v});
-  const a = number(s.stalled), b = number(s.stalled_shipped), late = check(s.alert_stalled), due = check(s.alert_due), from = time(s.day_from), to = time(s.day_to), times = el("div", {class: "inline"}), error = el("p", {class: "error", role: "alert"});
+  const a = number(s.stalled), b = number(s.stalled_shipped), late = check(s.alert_stalled), quick = el("textarea", {rows: 6, dir: "auto", value: s.quick.join("\n")}), from = time(s.day_from), to = time(s.day_to), times = el("div", {class: "inline"}), error = el("p", {class: "error", role: "alert"});
   const addTime = v => { const t = time(v), w = el("span", {class: "timebox"}, t, el("button", {type: "button", class: "link", "aria-label": "Remove this time", onclick: () => w.remove()}, "Remove")); times.append(w); };
   s.reports.forEach(addTime);
   return el("form", {class: "settings", onsubmit: async e => {
     e.preventDefault(); error.textContent = "";
     try {
-      await api("settings", {stalled: a.valueAsNumber, stalled_shipped: b.valueAsNumber, alert_stalled: late.checked, alert_due: due.checked, day_from: from.value, day_to: to.value, reports: [...times.querySelectorAll("input")].map(x => x.value).filter(Boolean)});
+      await api("settings", {stalled: a.valueAsNumber, stalled_shipped: b.valueAsNumber, alert_stalled: late.checked, quick: quick.value.split("\n").map(x => x.trim()).filter(Boolean), day_from: from.value, day_to: to.value, reports: [...times.querySelectorAll("input")].map(x => x.value).filter(Boolean)});
       flash("Settings saved"); poll();
     } catch (x){ error.textContent = setProblem(x); }
   }},
-    el("section", {}, el("h3", {}, "Telegram messages ", ar("الرسايل")), el("label", {class: "check"}, late, el("span", {}, "An order becomes stalled and nobody followed it up ", ar("أوردر وقف ومحدش تابعه"))), el("label", {class: "check"}, due, el("span", {}, "Every morning, the orders to follow up that day ", ar("متابعات النهاردة، كل يوم الصبح"))),
+    el("section", {}, el("h3", {}, "Telegram messages ", ar("الرسايل")), el("label", {class: "check"}, late, el("span", {}, "An order becomes stalled and nobody followed it up ", ar("أوردر وقف ومحدش تابعه"))),
       el("p", {class: "label"}, "Report times ", ar("مواعيد الريبورت")), times, el("button", {type: "button", class: "link", onclick: () => times.children.length < 6 ? addTime("12:00") : flash("Six reports a day at most")}, "Add a time"),
       el("p", {class: "label"}, "Send only between ", ar("ساعات الإرسال، بتوقيت القاهرة")), el("div", {class: "inline"}, field("From", "من", from), field("To", "لحد", to))),
     el("section", {}, el("h3", {}, "When an order is stalled ", ar("الأوردر يتحسب واقف بعد كام يوم")), el("div", {class: "inline"}, field("Days in one status", "أيام في نفس الحالة", a), field("Days when shipped", "أيام وهو مشحون", b))),
+    el("section", {}, el("h3", {}, "Ready replies ", ar("ردود جاهزة")), field("One on each line, 12 at most", "كل رد في سطر", quick)),
     error, el("button", {class: "btn primary"}, "Save settings"));
 }
 
@@ -678,9 +768,9 @@ $("#copyBtn").addEventListener("click", () => {
 });
 $("#exportBtn").addEventListener("click", () => {
   if (!shownList.length) return flash("Nothing to export");
-  const now = new Date(), head = ["Order Code", "Vendoor link", "Date", "Customer", "Phone", "Phone 2", "Governorate", "City", "Products", "Total", "Status", "Days in status", "Courier", "Vendoor comment", "Action", "Feedback", "Follow up on", "Note state", "By", "Updated at"];
-  const lines = shownList.map(o => { const n = noteOf(o.code) || {}; return [o.code.startsWith("~") ? "" : o.code, Core.vendoorLink(o.code), o.createdDate ? Core.dayKey(o.createdDate) : "", o.name, o.phone, o.phone2, o.gov, o.city,
-    o.items.map(i => i.qty + " × " + [i.name, i.color, i.size].filter(Boolean).join(" ")).join(" | "), o.total, o.status === "other" ? o.statusText : STATUS[o.status].label, Core.daysIn(o, now), o.courier, o.ticket, n.action, n.feedback, n.due, n.state, n.by_name, n.at ? fmtTime(new Date(n.at * 1000)) : ""].map(Core.csvCell).join(","); });
+  const now = new Date(), head = ["Order Code", "Vendoor link", "Date", "Customer", "Phone", "Phone 2", "Governorate", "City", "Products", "Total", "Status", "Days in status", "Courier", "Vendoor comment", "Assigned to", "Tickets", "Last action", "Last ticket", "By", "Sent at", "All tickets"];
+  const lines = shownList.map(o => { const i = infoOf(o.code), t = i.last || {}, when = x => fmtTime(new Date(x.at * 1000)); return [o.code.startsWith("~") ? "" : o.code, Core.vendoorLink(o.code), o.createdDate ? Core.dayKey(o.createdDate) : "", o.name, o.phone, o.phone2, o.gov, o.city,
+    o.items.map(i => i.qty + " × " + [i.name, i.color, i.size].filter(Boolean).join(" ")).join(" | "), o.total, o.status === "other" ? o.statusText : STATUS[o.status].label, Core.daysIn(o, now), o.courier, o.ticket, i.owner, i.count, t.action, t.text, t.by_name, t.at ? when(t) : "", (S.tickets.get(o.code) || []).map(x => "[" + when(x) + (x.by_name ? " " + x.by_name : "") + "] " + [x.action, x.text].filter(Boolean).join(": ")).join(" | ")].map(Core.csvCell).join(","); });
   download("mennova-" + S.f.tab + "-" + Core.dayKey(now) + ".csv", [head.map(Core.csvCell).join(","), ...lines]);
   flash(num(lines.length) + (lines.length === 1 ? " order exported" : " orders exported"));
 });
@@ -690,10 +780,11 @@ const FILE_DATA = "mennova-file-v2";
 function openFileMode(){
   S.live = false; show("app"); $("#uploadCard").hidden = false; $("#who").hidden = true;
   buildControls();
-  S.notes = new Map(Object.entries(load(FILE_NOTES) || {}));
-  const old = load("mennova-feedback-v1") || {}; // notes of the first version
-  for (const c in old) if (!S.notes.has(c)) S.notes.set(c, {code: c, action: old[c].action || "", feedback: old[c].feedback || "", due: "", state: "done", order_status: "", at: Math.floor((old[c].at || 0) / 1000), by_name: ""});
-  $("#saveNote").replaceChildren("Action and feedback are kept in this browser only. ", ar("الأكشن والفيدباك بيتحفظوا في المتصفح ده بس."));
+  S.tickets = new Map(Object.entries(load(FILE_TICKETS) || {}));
+  for (const [c, x] of Object.entries((load(localKey()) || {}).typed || {})) S.typed.set(c, x);
+  const old = Object.assign({}, load("mennova-feedback-v1"), load("mennova-notes-v2")); // what the earlier versions kept
+  for (const c in old) if (!S.tickets.has(c) && (old[c].action || old[c].feedback)) S.tickets.set(c, [{id: 1, uid: "old-" + c, code: c, action: old[c].action || "", text: old[c].feedback || "", by_name: "", at: old[c].at > 1e11 ? Math.floor(old[c].at / 1000) : old[c].at || 0, order_status: old[c].order_status || ""}]);
+  $("#saveNote").replaceChildren("Press Enter to save a ticket. Tickets are kept in this browser only. ", ar("التيكتات بتتحفظ في المتصفح ده بس."));
   const d = load(FILE_DATA);
   if (d) useRows(d.rows, d.name, d.at); else refresh();
 }
