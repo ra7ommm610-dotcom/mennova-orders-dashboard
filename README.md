@@ -36,7 +36,9 @@ Everything else is presentation: the palette is the `:root` CSS variables, the p
 
 ## Hosting
 
-Static site, no build step. Enable GitHub Pages on this repository (Settings -> Pages -> Deploy from a branch -> `main` / root) and it serves `index.html` at the Pages URL.
+Static site, no build step. Live at **https://mennova.whynet.shop**: every push to `main` is published there by itself, usually within a minute (`.github/workflows/deploy.yml`). A red X on the commit means it did not go live. Only static files are published; the server ignores PHP and dotfiles from this repository.
+
+It can also run on GitHub Pages: enable it on this repository (Settings -> Pages -> Deploy from a branch -> `main` / root) and it serves `index.html` at the Pages URL.
 
 ## Notes
 
